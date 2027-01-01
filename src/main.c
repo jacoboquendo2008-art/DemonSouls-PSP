@@ -117,35 +117,81 @@ static void draw_screen_512(const void *tex, uint32_t col) {
     sceGuSwapBuffers();
 }
 
+static void draw_solid_rect(float x, float y, float w, float h, uint32_t col) {
+    g_quad[0] = (TitleVert){ 0.0f, 0.0f, col, x,     y,     0.0f };
+    g_quad[1] = (TitleVert){ 0.0f, 0.0f, col, x + w, y + h, 0.0f };
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
 static int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
-    uint8_t *slides[10];
-    for (int i = 0; i != 10; ++i) {
-        char path[48];
-        snprintf(path, sizeof(path), "assets/cc_%d.rgba", i);
-        slides[i] = load_rgba_512(path);
-    }
-    int cls = 0;
+    uint8_t *base = load_rgba_512("assets/edit_app_base.rgba");
+    int vals[7] = { 72, 52, 8, 92, 78, 56, 50 };
+    int sel = 1; /* Start on Pigment row */
+    float head_yaw = 0.0f;
     int confirmed = 0;
+
     while (g_active) {
         sceCtrlReadBufferPositive(pad, 1);
         uint32_t pressed = pad->Buttons & ~(*prev);
         *prev = pad->Buttons;
-        if (pressed & (PSP_CTRL_LEFT | PSP_CTRL_UP)) {
-            cls = (cls + 9) % 10;
-        } else if (pressed & (PSP_CTRL_RIGHT | PSP_CTRL_DOWN)) {
-            cls = (cls + 1) % 10;
-        } else if (pressed & PSP_CTRL_CIRCLE) {
-            confirmed = 0;
-            break;
-        } else if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_START)) {
-            confirmed = 1;
-            break;
+
+        if (pressed & PSP_CTRL_UP)   sel = (sel + 6) % 7;
+        if (pressed & PSP_CTRL_DOWN) sel = (sel + 1) % 7;
+        if ((pad->Buttons & PSP_CTRL_LEFT) && vals[sel] > 0)    vals[sel] -= 1;
+        if ((pad->Buttons & PSP_CTRL_RIGHT) && vals[sel] < 100) vals[sel] += 1;
+        if (pressed & PSP_CTRL_CIRCLE) { confirmed = 0; break; }
+        if (pressed & PSP_CTRL_START)  { confirmed = 1; break; }
+
+        float ax = ((float)pad->Lx - 128.0f) / 128.0f;
+        if (ax > 0.2f || ax < -0.2f) head_yaw += ax * 0.05f;
+
+        g_quad[0] = (TitleVert){ 0.0f,   0.0f,   0xFFFFFFFFu, 0.0f,   0.0f,   0.0f };
+        g_quad[1] = (TitleVert){ 480.0f, 272.0f, 0xFFFFFFFFu, 480.0f, 272.0f, 0.0f };
+        sceKernelDcacheWritebackAll();
+
+        sceGuStart(GU_DIRECT, g_title_list);
+        sceGuClearColor(0xFF0E0A0Au);
+        sceGuClear(GU_COLOR_BUFFER_BIT);
+        if (base) {
+            sceGuTexImage(0, 512, 512, 512, base);
+            sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
         }
-        draw_screen_512(slides[cls], 0xFFFFFFFFu);
+
+        /* Crimson active-row highlight */
+        float ry = 60.0f + (float)sel * 26.0f;
+        draw_solid_rect(90.0f, ry, 106.0f, 16.0f, 0xA83214E6u);
+
+        /* 7 live slider tick markers */
+        for (int i = 0; i != 7; ++i) {
+            float sy = 60.0f + (float)i * 26.0f + 1.0f;
+            float sx = 204.0f + ((float)vals[i] / 100.0f) * 118.0f;
+            draw_solid_rect(sx, sy, 4.0f, 9.0f, (i == sel) ? 0xFF70D8FFu : 0xFFC8B48Cu);
+        }
+
+        /* Live skin-tinted preview block inside right viewport (rotates X with analog stick) */
+        uint32_t r = (uint32_t)(115 + vals[1] + (vals[4] - 50) / 2);
+        uint32_t g = (uint32_t)(95 + vals[1] - (vals[6] - 50) / 3);
+        uint32_t b = (uint32_t)(72 + (vals[2] - 50) / 2 + vals[1] / 2);
+        if (r > 255u) r = 255u;
+        if (g > 255u) g = 255u;
+        if (b > 255u) b = 255u;
+        uint32_t skin_col = 0xFF000000u | (b << 16) | (g << 8) | r;
+        float cx = 399.0f + (head_yaw * 6.0f);
+        if (cx < 375.0f) cx = 375.0f;
+        if (cx > 423.0f) cx = 423.0f;
+        draw_solid_rect(cx - 28.0f, 68.0f, 56.0f, 52.0f, 0xFF1E1A98u); /* hair */
+        draw_solid_rect(cx - 20.0f, 84.0f, 40.0f, 50.0f, skin_col);    /* face */
+        draw_solid_rect(cx - 32.0f, 140.0f, 64.0f, 58.0f, skin_col);   /* shoulders */
+
+        sceGuFinish();
+        sceGuSync(0, 0);
+        sceDisplayWaitVblankStart();
+        sceGuSwapBuffers();
     }
-    for (int i = 0; i != 10; ++i) {
-        free(slides[i]);
-    }
+
+    free(base);
     return confirmed;
 }
 static void play_boot_and_title(void) {
