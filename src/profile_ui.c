@@ -100,15 +100,29 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         fill_rect(22.0f, ry[row], 124.0f, 16.0f, 0xB82218C8u);
         if (has) draw_head(&hp, 152, 92, 294, 238, -0.06f, yaw, 0xFFFFFFFFu);
         sceGuFinish(); sceGuSync(0, 0);
-        pspDebugScreenSetOffset((int)(0x44000000u | (uintptr_t)(((g_frame_idx & 1u) == 0u) ? g_fb0 : g_fb1)));
-        pspDebugScreenEnableBackColor(0); pspDebugScreenSetTextColor(0xFFEDE4D2u);
-        pspDebugScreenSetXY(3, 1); pspDebugScreenPrintf("Create Profile");
-        pspDebugScreenSetXY(4, 8); pspDebugScreenPrintf("Gender: < %s >", gender ? "Female" : "Male");
-        pspDebugScreenSetXY(4, 10); pspDebugScreenPrintf("Class:  < %s >", kClasses[cls]);
+        void *cur_fb = ((g_frame_idx & 1u) == 0u) ? g_fb0 : g_fb1;
+        pspDebugScreenSetBase((u32 *)0x44000000u);
+        pspDebugScreenSetOffset((int)(uintptr_t)cur_fb);
+        pspDebugScreenEnableBackColor(0);
+        pspDebugScreenSetTextColor(0xFFEDE4D2u);
+        pspDebugScreenSetXY(4, 1);  pspDebugScreenPrintf("Create Profile");
+        pspDebugScreenSetTextColor(0xFFC8B89Eu);
+        pspDebugScreenSetXY(3, 3);  pspDebugScreenPrintf("Edit your character's appearance.");
+        pspDebugScreenSetTextColor(0xFFE6DCC8u);
+        pspDebugScreenSetXY(4, 6);  pspDebugScreenPrintf("Name            Slayer");
+        pspDebugScreenSetXY(4, 8);  pspDebugScreenPrintf("Gender     < %-6s >", gender ? "Female" : "Male");
+        pspDebugScreenSetXY(4, 10); pspDebugScreenPrintf("Class      < %-13s >", kClasses[cls]);
+        pspDebugScreenSetXY(4, 12); pspDebugScreenPrintf("Edit Appearance");
         pspDebugScreenSetXY(8, 27); pspDebugScreenPrintf("OK");
         int sum = 0;
-        for (int s = 0; s < 8; ++s) { int v = (int)rows[cls][kOffs[s]]; sum += v; pspDebugScreenSetXY(44, 8 + s * 2); pspDebugScreenPrintf("%-13s %2d", kStats[s], v); }
-        pspDebugScreenSetXY(44, 26); pspDebugScreenPrintf("Soul Level    %2d", (sum - 79 < 1) ? 1 : (sum - 79));
+        for (int s = 0; s < 8; ++s) {
+            int v = (int)rows[cls][kOffs[s]];
+            sum += v;
+            pspDebugScreenSetXY(44, 7 + s * 2);
+            pspDebugScreenPrintf("%-13s %2d", kStats[s], v);
+        }
+        pspDebugScreenSetXY(44, 25); pspDebugScreenPrintf("Soul Level    %2d", (sum - 79 < 1) ? 1 : (sum - 79));
+        pspDebugScreenSetXY(3, 32);  pspDebugScreenPrintf("D-Pad: Select Item  X: Select  O: Back  Analog: Rotate");
         sceDisplayWaitVblankStart(); sceGuSwapBuffers(); ++g_frame_idx;
     }
     free_head(&hp); return ok;
