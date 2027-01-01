@@ -1,4 +1,4 @@
-name: Build despspport
+name: Build despspport fresh EBOOT
 
 on:
   push:
@@ -13,16 +13,19 @@ jobs:
     steps:
       - name: Checkout clean source
         uses: actions/checkout@v4
+        with:
+          clean: true
 
-      - name: Clean and build EBOOT.PBP
+      - name: Build brand-new despspport EBOOT.PBP
         run: |
           rm -f EBOOT.PBP PARAM.SFO *.prx *.elf src/*.o
           make clean && make
-          ls -lh EBOOT.PBP
+          ls -la EBOOT.PBP PARAM.SFO
+          strings PARAM.SFO | head -n 10
 
-      - name: Upload despspport EBOOT.PBP
+      - name: Upload despspport-fresh-build
         uses: actions/upload-artifact@v4
         with:
-          name: despspport-eboot
+          name: despspport-fresh-build
           path: EBOOT.PBP
           if-no-files-found: error
