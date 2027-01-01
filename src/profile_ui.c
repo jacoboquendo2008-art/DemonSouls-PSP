@@ -78,7 +78,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     static const char *kStats[8] = { "Vitality", "Intelligence", "Endurance", "Strength", "Dexterity", "Magic", "Faith", "Luck" };
     static const char *kClasses[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
     HeadMesh hp; int has = (load_head(&hp, "assets/head_preview.bin") == 0);
-    int row = 1, gender = 1, cls = 9, ok = 0; float yaw = 0.0f;
+    int row = 1, gender = 1, cls = 9, ok = 0; float yaw = 3.14159265f;
     while (g_active) {
         sceCtrlReadBufferPositive(pad, 1);
         uint32_t pr = pad->Buttons & ~(*prev); *prev = pad->Buttons;
@@ -100,7 +100,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         fill_rect(22.0f, ry[row], 124.0f, 16.0f, 0xB82218C8u);
         if (has) draw_head(&hp, 152, 92, 294, 238, -0.06f, yaw, 0xFFFFFFFFu);
         sceGuFinish(); sceGuSync(0, 0);
-        pspDebugScreenSetOffset((int)(uintptr_t)(((g_frame_idx & 1u) == 0u) ? g_fb0 : g_fb1));
+        pspDebugScreenSetOffset((int)(0x44000000u | (uintptr_t)(((g_frame_idx & 1u) == 0u) ? g_fb0 : g_fb1)));
         pspDebugScreenEnableBackColor(0); pspDebugScreenSetTextColor(0xFFEDE4D2u);
         pspDebugScreenSetXY(3, 1); pspDebugScreenPrintf("Create Profile");
         pspDebugScreenSetXY(4, 8); pspDebugScreenPrintf("Gender: < %s >", gender ? "Female" : "Male");
