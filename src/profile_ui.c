@@ -97,6 +97,7 @@ static void tint_verts(UiVert *v, uint32_t vc, uint32_t col) {
 }
 static void draw_model(const CharPack *cp, int x0, int y0, int x1, int y1, float ex, float ey, float dist, float yaw, uint32_t skin, uint32_t hair, int bust) {
     sceGuScissor(x0, y0, x1, y1);
+    sceGuDisable(GU_CULL_FACE);
     sceGuEnable(GU_DEPTH_TEST); sceGuDepthFunc(GU_GEQUAL); sceGuDepthRange(65535, 0);
     tint_verts(cp->fv, cp->head_vc, skin);
     tint_verts(cp->hv, cp->hair_vc, hair);
