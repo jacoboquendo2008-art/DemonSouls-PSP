@@ -77,12 +77,20 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     static const uint32_t kOffs[8] = { 0x03u, 0x07u, 0x0Bu, 0x0Fu, 0x13u, 0x17u, 0x1Bu, 0x1Fu };
     static const char *kStats[8] = { "Vitality", "Intelligence", "Endurance", "Strength", "Dexterity", "Magic", "Faith", "Luck" };
     static const char *kClasses[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
-    uint8_t *bg = load_rgba_512("assets/create_profile_bg.rgba");
+    uint8_t *pages[3] = {
+        load_rgba_512("assets/cc_page_profile.rgba"),
+        load_rgba_512("assets/cc_page_faceedit.rgba"),
+        load_rgba_512("assets/cc_page_features.rgba")
+    };
+    int page = 0;
+    uint8_t *bg = pages[0];
     HeadMesh hp; int has = (load_head(&hp, "assets/head_preview.bin") == 0);
     int row = 1, gender = 1, cls = 9, ok = 0; float yaw = 0.0f;
     while (g_active) {
         sceCtrlReadBufferPositive(pad, 1);
         uint32_t pr = pad->Buttons & ~(*prev); *prev = pad->Buttons;
+        if (pr & PSP_CTRL_LTRIGGER) { page = (page + 2) % 3; bg = pages[page]; }
+        if (pr & PSP_CTRL_RTRIGGER) { page = (page + 1) % 3; bg = pages[page]; }
         if (pr & PSP_CTRL_UP) row = (row + 2) % 3;
         if (pr & PSP_CTRL_DOWN) row = (row + 1) % 3;
         if (row == 0 && (pr & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT))) gender = !gender;
@@ -131,5 +139,5 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         pspDebugScreenSetXY(3, 32);  pspDebugScreenPrintf("D-Pad: Select Item  X: Select  O: Back  Analog: Rotate");
         sceDisplayWaitVblankStart(); sceGuSwapBuffers(); ++g_frame_idx;
     }
-    free(bg); free_head(&hp); return ok;
+    free(pages[0]); free(pages[1]); free(pages[2]); free_head(&hp); return ok;
 }
