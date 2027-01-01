@@ -2,6 +2,7 @@
 #include <pspkernel.h>
 #include <pspctrl.h>
 #include <pspdisplay.h>
+#include <pspdebug.h>
 #include <pspgu.h>
 #include <pspgum.h>
 #include <pspaudio.h>
@@ -20,9 +21,12 @@ typedef struct {
     float x, y, z;
 } TitleVert;
 
-static unsigned int __attribute__((aligned(16))) g_title_list[65536];
-static TitleVert __attribute__((aligned(16))) g_quad[2];
-static volatile int g_active = 1;
+unsigned int __attribute__((aligned(16))) g_title_list[65536];
+TitleVert __attribute__((aligned(16))) g_quad[2];
+volatile int g_active = 1;
+void *g_fb0 = NULL;
+void *g_fb1 = NULL;
+uint32_t g_frame_idx = 0u;
 static volatile int g_bgm_playing = 0;
 
 static int on_exit_cb(int a1, int a2, void *c) {
@@ -64,7 +68,7 @@ static int bgm_thread(SceSize args, void *argp) {
     return 0;
 }
 
-static uint8_t *load_rgba_512(const char *path) {
+uint8_t *load_rgba_512(const char *path) {
     const size_t bytes = 512u * 512u * 4u;
     FILE *fp = fopen(path, "rb");
     if (!fp) return NULL;
@@ -118,191 +122,14 @@ static void draw_screen_512(const void *tex, uint32_t col) {
     sceGuSwapBuffers();
 }
 
-static void draw_solid_rect(float x, float y, float w, float h, uint32_t col) {
-    g_quad[0] = (TitleVert){ 0.0f, 0.0f, col, x,     y,     0.0f };
-    g_quad[1] = (TitleVert){ 0.0f, 0.0f, col, x + w, y + h, 0.0f };
-    sceGuDisable(GU_TEXTURE_2D);
-    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
-    sceGuEnable(GU_TEXTURE_2D);
-}
+extern int run_char_creation(SceCtrlData *pad, uint32_t *prev);
 
-typedef struct {
-    uint32_t face_vc;
-    uint32_t hair_vc;
-    uint8_t *face_tex;
-    uint8_t *hair_tex;
-    TitleVert *face_verts;
-    TitleVert *hair_verts;
-    float cx, cy, cz;
-    float scale;
-} HeadPreview;
-
-static int load_head_preview(HeadPreview *hp, const char *path) {
-    memset(hp, 0, sizeof(*hp));
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return -1;
-    uint32_t hdr[4];
-    if (fread(hdr, sizeof(uint32_t), 4, fp) != 4 || hdr[0] != 0x48534544u) {
-        fclose(fp);
-        return -1;
-    }
-    const size_t tbytes = 256u * 256u * 4u;
-    hp->face_vc = hdr[1];
-    hp->hair_vc = hdr[2];
-    hp->face_tex = (uint8_t *)memalign(16, tbytes);
-    hp->hair_tex = (uint8_t *)memalign(16, tbytes);
-    hp->face_verts = hp->face_vc ? (TitleVert *)memalign(16, (size_t)hp->face_vc * sizeof(TitleVert)) : NULL;
-    hp->hair_verts = hp->hair_vc ? (TitleVert *)memalign(16, (size_t)hp->hair_vc * sizeof(TitleVert)) : NULL;
-    int ok = hp->face_tex && hp->hair_tex &&
-        fread(hp->face_tex, 1, tbytes, fp) == tbytes &&
-        fread(hp->hair_tex, 1, tbytes, fp) == tbytes &&
-        (!hp->face_vc || (hp->face_verts && fread(hp->face_verts, sizeof(TitleVert), hp->face_vc, fp) == hp->face_vc)) &&
-        (!hp->hair_vc || (hp->hair_verts && fread(hp->hair_verts, sizeof(TitleVert), hp->hair_vc, fp) == hp->hair_vc));
-    fclose(fp);
-    if (!ok) {
-        free(hp->face_tex); free(hp->hair_tex);
-        free(hp->face_verts); free(hp->hair_verts);
-        memset(hp, 0, sizeof(*hp));
-        return -1;
-    }
-    float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f, minz = 1e9f, maxz = -1e9f;
-    for (uint32_t i = 0; i != hp->face_vc; ++i) {
-        TitleVert *v = &hp->face_verts[i];
-        if (v->x < minx) minx = v->x; if (v->x > maxx) maxx = v->x;
-        if (v->y < miny) miny = v->y; if (v->y > maxy) maxy = v->y;
-        if (v->z < minz) minz = v->z; if (v->z > maxz) maxz = v->z;
-    }
-    hp->cx = 0.5f * (minx + maxx);
-    hp->cy = 0.5f * (miny + maxy);
-    hp->cz = 0.5f * (minz + maxz);
-    float span = maxy - miny;
-    hp->scale = (span > 0.001f) ? (1.25f / span) : 1.0f;
-    sceKernelDcacheWritebackAll();
-    return 0;
-}
-
-static void free_head_preview(HeadPreview *hp) {
-    free(hp->face_tex);
-    free(hp->hair_tex);
-    free(hp->face_verts);
-    free(hp->hair_verts);
-    memset(hp, 0, sizeof(*hp));
-}
-
-static int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
-    uint8_t *base = load_rgba_512("assets/edit_app_base.rgba");
-    HeadPreview hp;
-    int has_head = (load_head_preview(&hp, "assets/head_preview.bin") == 0);
-    int vals[7] = { 72, 52, 8, 92, 78, 56, 50 };
-    int sel = 1;
-    float head_yaw = 0.0f;
-    int confirmed = 0;
-
-    while (g_active) {
-        sceCtrlReadBufferPositive(pad, 1);
-        uint32_t pressed = pad->Buttons & ~(*prev);
-        *prev = pad->Buttons;
-
-        if (pressed & PSP_CTRL_UP)   sel = (sel + 6) % 7;
-        if (pressed & PSP_CTRL_DOWN) sel = (sel + 1) % 7;
-        if ((pad->Buttons & PSP_CTRL_LEFT) && vals[sel] > 0)    vals[sel] -= 1;
-        if ((pad->Buttons & PSP_CTRL_RIGHT) && vals[sel] < 100) vals[sel] += 1;
-        if (pressed & PSP_CTRL_CIRCLE) { confirmed = 0; break; }
-        if (pressed & PSP_CTRL_START)  { confirmed = 1; break; }
-
-        float ax = ((float)pad->Lx - 128.0f) / 128.0f;
-        if (ax > 0.2f || ax < -0.2f) head_yaw += ax * 0.06f;
-
-        g_quad[0] = (TitleVert){ 0.0f,   0.0f,   0xFFFFFFFFu, 0.0f,   0.0f,   0.0f };
-        g_quad[1] = (TitleVert){ 480.0f, 272.0f, 0xFFFFFFFFu, 480.0f, 272.0f, 0.0f };
-        sceKernelDcacheWritebackAll();
-
-        sceGuStart(GU_DIRECT, g_title_list);
-        sceGuScissor(0, 0, 480, 272);
-        sceGuDisable(GU_DEPTH_TEST);
-        sceGuTexScale(1.0f, 1.0f);
-        sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-        sceGuClearColor(0xFF0E0A0Au);
-        sceGuClearDepth(0);
-        sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
-        if (base) {
-            sceGuTexImage(0, 512, 512, 512, base);
-            sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
-        }
-
-        float ry = 60.0f + (float)sel * 26.0f;
-        draw_solid_rect(90.0f, ry, 106.0f, 16.0f, 0xA83214E6u);
-
-        for (int i = 0; i != 7; ++i) {
-            float sy = 60.0f + (float)i * 26.0f + 1.0f;
-            float sx = 204.0f + ((float)vals[i] / 100.0f) * 118.0f;
-            draw_solid_rect(sx, sy, 4.0f, 9.0f, (i == sel) ? 0xFF70D8FFu : 0xFFC8B48Cu);
-        }
-
-        if (has_head) {
-            uint32_t r = (uint32_t)(135 + vals[1] + (vals[4] - 50) / 2);
-            uint32_t g = (uint32_t)(120 + vals[1] - (vals[6] - 50) / 3);
-            uint32_t b = (uint32_t)(100 + (vals[2] - 50) / 2 + vals[1] / 2);
-            if (r > 255u) r = 255u;
-            if (g > 255u) g = 255u;
-            if (b > 255u) b = 255u;
-            uint32_t skin_tint = 0xFF000000u | (b << 16) | (g << 8) | r;
-
-            sceGuScissor(334, 42, 464, 214);
-            sceGuEnable(GU_DEPTH_TEST);
-            sceGuDepthFunc(GU_GEQUAL);
-            sceGuDepthRange(65535, 0);
-
-            sceGumMatrixMode(GU_PROJECTION);
-            sceGumLoadIdentity();
-            sceGumPerspective(36.0f, 480.0f / 272.0f, 0.2f, 20.0f);
-
-            ScePspFVector3 eye = { -0.55f, 0.0f, 2.55f };
-            ScePspFVector3 tgt = { -0.55f, 0.0f, 0.0f };
-            ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
-            sceGumMatrixMode(GU_VIEW);
-            sceGumLoadIdentity();
-            sceGumLookAt(&eye, &tgt, &up);
-
-            ScePspFVector3 sc = { hp.scale, hp.scale, hp.scale };
-            ScePspFVector3 tr = { -hp.cx, -hp.cy, -hp.cz };
-            sceGumMatrixMode(GU_MODEL);
-            sceGumLoadIdentity();
-            sceGumRotateY(head_yaw);
-            sceGumScale(&sc);
-            sceGumTranslate(&tr);
-            sceGumUpdateMatrix();
-
-            if (hp.face_vc != 0u) {
-                sceGuColor(skin_tint);
-                sceGuTexImage(0, 256, 256, 256, hp.face_tex);
-                sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)hp.face_vc, 0, hp.face_verts);
-            }
-            if (hp.hair_vc != 0u) {
-                sceGuColor(0xFFFFFFFFu);
-                sceGuTexImage(0, 256, 256, 256, hp.hair_tex);
-                sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)hp.hair_vc, 0, hp.hair_verts);
-            }
-            sceGuColor(0xFFFFFFFFu);
-            sceGuScissor(0, 0, 480, 272);
-            sceGuDisable(GU_DEPTH_TEST);
-        }
-
-        sceGuFinish();
-        sceGuSync(0, 0);
-        sceDisplayWaitVblankStart();
-        sceGuSwapBuffers();
-    }
-
-    free_head_preview(&hp);
-    free(base);
-    return confirmed;
-}
 static void play_boot_and_title(void) {
-    void *fb0 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
-    void *fb1 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
+    g_fb0 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
+    g_fb1 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
     void *zb  = guGetStaticVramBuffer(512, 272, GU_PSM_4444);
-    gu_setup_2d(fb0, fb1, zb);
+    gu_setup_2d(g_fb0, g_fb1, zb);
+    pspDebugScreenInitEx(g_fb0, PSP_DISPLAY_PIXEL_FORMAT_8888, 0);
 
     SceCtrlData pad;
     sceCtrlReadBufferPositive(&pad, 1);
