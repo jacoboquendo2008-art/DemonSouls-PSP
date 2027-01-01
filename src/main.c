@@ -123,6 +123,8 @@ static void draw_screen_512(const void *tex, uint32_t col) {
 }
 
 extern int run_char_creation(SceCtrlData *pad, uint32_t *prev);
+extern void play_opening_cutscene(void);
+extern void run_tutorial_map(void);
 
 static void play_boot_and_title(void) {
     g_fb0 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
@@ -187,7 +189,7 @@ static void play_boot_and_title(void) {
                 menu_open = 0;
             } else if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_START)) {
                 if (cursor == 0) {
-                    if (run_char_creation(&pad, &prev)) break;
+                    if (run_char_creation(&pad, &prev)) { g_bgm_playing = 0; play_opening_cutscene(); run_tutorial_map(); break; }
                 } else {
                     break;
                 }

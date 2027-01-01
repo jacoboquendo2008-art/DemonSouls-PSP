@@ -1,5 +1,5 @@
 TARGET = despspport
-OBJS = src/main.o src/profile_ui.o src/ds_font.o src/anim_rig.o src/world.o src/renderer_gu.o
+OBJS = src/main.o src/profile_ui.o src/ds_font.o src/stage_flow.o src/anim_rig.o src/world.o src/renderer_gu.o
 
 CFLAGS = -O2 -G0 -Wall
 ASFLAGS = $(CFLAGS)

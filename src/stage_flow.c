@@ -1,0 +1,97 @@
+#include <pspkernel.h>
+#include <pspctrl.h>
+#include <pspdisplay.h>
+#include <pspgu.h>
+#include <pspgum.h>
+#include <malloc.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef struct { float u, v; uint32_t col; float x, y, z; } MapVert;
+typedef struct { uint32_t off, sz; } PpakEnt;
+extern unsigned int g_title_list[65536];
+extern MapVert g_quad[2];
+extern volatile int g_active;
+void play_opening_cutscene(void) {
+    FILE *fp = fopen("assets/opening.pvid", "rb");
+    if (!fp) return;
+    uint32_t h[4];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x44495650u || h[3] == 0u) { fclose(fp); return; }
+    uint32_t w = h[1], ht = h[2], nf = h[3];
+    size_t fsz = (size_t)w * (size_t)ht * 2u;
+    uint16_t *fbuf = (uint16_t *)memalign(16, fsz);
+    if (!fbuf) { fclose(fp); return; }
+    SceCtrlData pad; sceCtrlReadBufferPositive(&pad, 1);
+    uint32_t prev = pad.Buttons;
+    for (uint32_t i = 0; i < nf && g_active; ++i) {
+        sceCtrlReadBufferPositive(&pad, 1);
+        uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
+        if (pr & (PSP_CTRL_START | PSP_CTRL_CROSS)) break;
+        if (fread(fbuf, 1, fsz, fp) != fsz) break;
+        g_quad[0] = (MapVert){ 0.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f };
+        g_quad[1] = (MapVert){ (float)w, (float)ht, 0xFFFFFFFFu, 480.0f, 272.0f, 0.0f };
+        sceKernelDcacheWritebackAll();
+        for (int r = 0; r < 4 && g_active; ++r) {
+            sceGuStart(GU_DIRECT, g_title_list);
+            sceGuDisable(GU_DEPTH_TEST);
+            sceGuEnable(GU_TEXTURE_2D);
+            sceGuTexMode(GU_PSM_5650, 0, 0, 0);
+            sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGB);
+            sceGuTexImage(0, 256, 256, 256, fbuf);
+            sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
+            sceGuFinish(); sceGuSync(0, 0);
+            sceDisplayWaitVblankStart(); sceGuSwapBuffers();
+        }
+    }
+    free(fbuf); fclose(fp);
+}
+void run_tutorial_map(void) {
+    FILE *fp = fopen("assets/m08_00_00_00.pmap", "rb");
+    if (!fp) return;
+    uint32_t h[4]; PpakEnt ent[2];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 2u) { fclose(fp); return; }
+    if (fread(ent, sizeof(PpakEnt), 2, fp) != 2) { fclose(fp); return; }
+    uint32_t vc = ent[1].sz / (uint32_t)sizeof(MapVert);
+    MapVert *verts = vc ? (MapVert *)memalign(16, ent[1].sz) : NULL;
+    fseek(fp, (long)ent[1].off, SEEK_SET);
+    int ok = verts && fread(verts, 1, ent[1].sz, fp) == ent[1].sz;
+    fclose(fp);
+    if (!ok) { free(verts); return; }
+    float px = verts[0].x, py = verts[0].y + 2.0f, pz = verts[0].z, yaw = 0.0f;
+    sceKernelDcacheWritebackAll();
+    SceCtrlData pad;
+    while (g_active) {
+        sceCtrlReadBufferPositive(&pad, 1);
+        if (pad.Buttons & PSP_CTRL_START) break;
+        if (pad.Buttons & PSP_CTRL_LEFT)  yaw += 0.04f;
+        if (pad.Buttons & PSP_CTRL_RIGHT) yaw -= 0.04f;
+        if (pad.Buttons & PSP_CTRL_LTRIGGER) py -= 0.25f;
+        if (pad.Buttons & PSP_CTRL_RTRIGGER) py += 0.25f;
+        float ax = ((float)pad.Lx - 128.0f) / 128.0f;
+        float ay = ((float)pad.Ly - 128.0f) / 128.0f;
+        if (fabsf(ax) > 0.2f || fabsf(ay) > 0.2f) {
+            float s = sinf(yaw), c = cosf(yaw);
+            px += (-ay * s + ax * c) * 0.35f;
+            pz += (-ay * c - ax * s) * 0.35f;
+        }
+        sceGuStart(GU_DIRECT, g_title_list);
+        sceGuScissor(0, 0, 480, 272);
+        sceGuEnable(GU_DEPTH_TEST); sceGuDepthFunc(GU_GEQUAL); sceGuDepthRange(65535, 0);
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuClearColor(0xFF1A1614u); sceGuClearDepth(0);
+        sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
+        sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
+        sceGumPerspective(55.0f, 480.0f / 272.0f, 0.3f, 220.0f);
+        ScePspFVector3 eye = { px, py, pz };
+        ScePspFVector3 tgt = { px - sinf(yaw), py - 0.1f, pz - cosf(yaw) };
+        ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
+        sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
+        sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix();
+        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)vc, 0, verts);
+        sceGuFinish(); sceGuSync(0, 0);
+        sceDisplayWaitVblankStart(); sceGuSwapBuffers();
+    }
+    free(verts);
+}
