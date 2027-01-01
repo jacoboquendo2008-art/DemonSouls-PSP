@@ -17,6 +17,8 @@ extern volatile int g_active;
 extern void *g_fb0, *g_fb1;
 extern uint32_t g_frame_idx;
 extern uint8_t *load_rgba_512(const char *path);
+extern int dsfont_load(const char *path);
+extern void dsfont_draw(float x, float y, float scale, uint32_t col, const char *s);
 static int load_head(HeadMesh *hp, const char *path) {
     memset(hp, 0, sizeof(*hp));
     FILE *fp = fopen(path, "rb");
@@ -76,6 +78,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         load_rgba_512("assets/cc_page_features.rgba")
     };
     int page = 0;
+    dsfont_load("assets/dsfont.bin");
     uint8_t *bg = pages[0];
     HeadMesh hp; int has = (load_head(&hp, "assets/head_preview.bin") == 0);
     int row = 1, gender = 1, cls = 9, ok = 0; float yaw = 0.0f;
@@ -105,6 +108,14 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
         }
         if (has) draw_head(&hp, 148, 105, 286, 238, -0.08f, yaw, 0xFFFFFFFFu);
+        char buf[64];
+        dsfont_draw(52.0f, 59.0f, 0.42f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, gender ? "Female" : "Male");
+        dsfont_draw(52.0f, 74.0f, 0.42f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, kClasses[cls]);
+        dsfont_draw(52.0f, 226.0f, 0.45f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, "OK");
+        for (int s = 0; s < 8; ++s) {
+            snprintf(buf, sizeof(buf), "%s %d", kStats[s], (int)rows[cls][kOffs[s]]);
+            dsfont_draw(316.0f, 67.0f + (float)s * 14.0f, 0.38f, 0xFFE6DCC8u, buf);
+        }
         sceGuFinish(); sceGuSync(0, 0);
         for (int s = 0; s < 8; ++s) {
         }
