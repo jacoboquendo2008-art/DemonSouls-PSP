@@ -50,7 +50,8 @@ static void draw_ui_page(const UiPack *up, uint32_t page, int focus_row, int is_
         if (w->page != page) continue;
         if (is_edit && !thumb_ref && w->dw >= 4.0f && w->dw <= 20.0f && w->dh >= 4.0f && w->dh <= 20.0f) thumb_ref = w;
         uint32_t col = 0xFFFFFFFFu;
-        if (w->dx < 160.0f && w->dw > 40.0f && w->dy <= focus_y + 6.0f && (w->dy + w->dh) >= focus_y) col = 0xFFFFE29Cu;
+        if (!is_edit && w->dx < 160.0f && w->dw > 40.0f && w->dy >= 215.0f) col = (focus_row == 4) ? 0xFF4248C8u : 0xFF282B78u;
+        else if (w->dx < 160.0f && w->dw > 40.0f && w->dy <= focus_y + 6.0f && (w->dy + w->dh) >= focus_y) col = 0xFF88D4FFu;
         g_ui_batch[n++] = (UiVert){ w->u0, w->v0, col, w->dx, w->dy, 0.0f };
         g_ui_batch[n++] = (UiVert){ w->u1, w->v1, col, w->dx + w->dw, w->dy + w->dh, 0.0f };
     }
@@ -373,25 +374,30 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         }
         char buf[64];
         if (mode == 0) {
-            dsfont_draw(46.0f, 10.0f, 0.56f, 0xFFEDE4D2u, "Create Profile");
-            dsfont_draw(38.0f, 34.0f, 0.38f, 0xFFCBB696u, "Edit your character appearance.");
-            dsfont_draw(54.0f, 60.0f, 0.38f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Name");
-            dsfont_draw(54.0f, 75.0f, 0.38f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Gender");
-            dsfont_draw(54.0f, 90.0f, 0.38f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Class");
-            dsfont_draw(54.0f, 105.0f, 0.34f, (row == 3) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Edit Appearance");
-            dsfont_draw(194.0f, 60.0f, 0.38f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, custom_name);
-            dsfont_draw(194.0f, 75.0f, 0.38f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, gender ? "Female" : "Male");
-            dsfont_draw(194.0f, 90.0f, 0.38f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, kClasses[cls]);
-            dsfont_draw(86.0f, 226.0f, 0.44f, (row == 4) ? 0xFF70D8FFu : 0xFFE6DCC8u, "OK");
+            uint32_t gold = 0xFF78B4CEu, dim = 0xFF9EA0A4u, hi = 0xFFFFFFFFu;
+            dsfont_draw(46.0f, 10.0f, 0.56f, 0xFFE6DEC8u, "Create Profile");
+            dsfont_draw(38.0f, 34.0f, 0.37f, 0xFF8AA8BAu, "Edit your character's appearance.");
+            dsfont_draw(54.0f, 60.0f, 0.38f, (row == 0) ? hi : gold, "Name");
+            dsfont_draw(54.0f, 75.0f, 0.38f, (row == 1) ? hi : gold, "Gender");
+            dsfont_draw(54.0f, 90.0f, 0.38f, (row == 2) ? hi : gold, "Class");
+            dsfont_draw(54.0f, 105.0f, 0.34f, (row == 3) ? hi : dim, "Edit Appearance");
+            dsfont_draw(192.0f, 60.0f, 0.38f, (row == 0) ? hi : 0xFFDCD8CEu, custom_name);
+            dsfont_draw(150.0f, 75.0f, 0.38f, (row == 1) ? 0xFF4AC8FFu : 0xFF4298C8u, "<");
+            dsfont_draw(192.0f, 75.0f, 0.38f, (row == 1) ? hi : 0xFFDCD8CEu, gender ? "Female" : "Male");
+            dsfont_draw(276.0f, 75.0f, 0.38f, (row == 1) ? 0xFF4AC8FFu : 0xFF4298C8u, ">");
+            dsfont_draw(150.0f, 90.0f, 0.38f, (row == 2) ? 0xFF4AC8FFu : 0xFF4298C8u, "<");
+            dsfont_draw(192.0f, 90.0f, 0.38f, (row == 2) ? hi : 0xFFDCD8CEu, kClasses[cls]);
+            dsfont_draw(276.0f, 90.0f, 0.38f, (row == 2) ? 0xFF4AC8FFu : 0xFF4298C8u, ">");
+            dsfont_draw(86.0f, 226.0f, 0.44f, (row == 4) ? hi : 0xFFD8D0C8u, "OK");
             int sum = 0;
             for (int s = 0; s < 8; ++s) {
                 int v = (int)rows[cls][kOffs[s]]; sum += v;
                 float sy = 67.0f + (float)s * 14.0f;
-                dsfont_draw(316.0f, sy, 0.37f, 0xFFE6DCC8u, kStats[s]);
+                dsfont_draw(316.0f, sy, 0.37f, 0xFF8EB6CCu, kStats[s]);
                 snprintf(buf, sizeof(buf), "%2d", v);
                 dsfont_draw(412.0f, sy, 0.37f, 0xFFE6DCC8u, buf);
             }
-            dsfont_draw(316.0f, 183.0f, 0.37f, 0xFFE6DCC8u, "Soul Level");
+            dsfont_draw(316.0f, 183.0f, 0.37f, 0xFF8EB6CCu, "Soul Level");
             snprintf(buf, sizeof(buf), "%2d", (sum - 79 < 1) ? 1 : (sum - 79));
             dsfont_draw(412.0f, 183.0f, 0.37f, 0xFFE6DCC8u, buf);
             dsfont_draw(36.0f, 253.0f, 0.34f, 0xFFC8B89Eu, "D-Pad: Select Item   X: Select   O: Back   Analog: Rotate");
