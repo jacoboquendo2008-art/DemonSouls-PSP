@@ -1,7 +1,7 @@
 TARGET = despspport
 OBJS = src/main.o src/des_engine.o
 
-CFLAGS = -O2 -G0 -Wall -Wextra
+CFLAGS = -O2 -G0 -Wall
 ASFLAGS = $(CFLAGS)
 LIBS = -lpspgum -lpspgu -lm
 
