@@ -143,6 +143,44 @@ static uint32_t pack_rgb(int r, int g, int b) {
     if (b < 0) b = 0; if (b > 255) b = 255;
     return 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
 }
+typedef struct { uint32_t vc, nsliders; float *base; float *deltas; } FaceMorph;
+static int load_face_morph(FaceMorph *fm, const char *path) {
+    memset(fm, 0, sizeof(*fm));
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+    uint32_t h[4]; PpakEntry e[3];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 3u || fread(e, sizeof(PpakEntry), 3, fp) != 3) { fclose(fp); return -1; }
+    uint32_t meta[2] = { 0u, 0u };
+    fseek(fp, (long)e[0].off, SEEK_SET);
+    if (fread(meta, 4, 2, fp) != 2) { fclose(fp); return -1; }
+    float *base = (float *)memalign(16, e[1].sz);
+    float *deltas = (float *)memalign(16, e[2].sz);
+    int ok = base && deltas;
+    if (ok) { fseek(fp, (long)e[1].off, SEEK_SET); ok = fread(base, 1, e[1].sz, fp) == e[1].sz; }
+    if (ok) { fseek(fp, (long)e[2].off, SEEK_SET); ok = fread(deltas, 1, e[2].sz, fp) == e[2].sz; }
+    fclose(fp);
+    if (!ok) { free(base); free(deltas); return -1; }
+    fm->vc = meta[0]; fm->nsliders = meta[1]; fm->base = base; fm->deltas = deltas;
+    return 0;
+}
+static void apply_face_morph(CharPack *cp, const FaceMorph *fm, const int mw[6]) {
+    if (!cp->fv || !fm->base || !fm->deltas || cp->head_vc != fm->vc || fm->nsliders < 6u) return;
+    uint32_t n = fm->vc;
+    for (uint32_t i = 0; i < n; ++i) {
+        float x = fm->base[i * 3u + 0u];
+        float y = fm->base[i * 3u + 1u];
+        float z = fm->base[i * 3u + 2u];
+        for (uint32_t k = 0; k < 6u; ++k) {
+            float w = (float)mw[k] / 100.0f;
+            uint32_t di = (k * n + i) * 3u;
+            x += w * fm->deltas[di + 0u];
+            y += w * fm->deltas[di + 1u];
+            z += w * fm->deltas[di + 2u];
+        }
+        cp->fv[i].x = x; cp->fv[i].y = y; cp->fv[i].z = z;
+    }
+    sceKernelDcacheWritebackAll();
+}
 static void tint_verts(UiVert *v, uint32_t vc, uint32_t col) {
     if (!v) return;
     for (uint32_t i = 0; i < vc; ++i) v[i].col = col;
@@ -240,7 +278,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     static const char *kStats[8] = { "Vitality", "Intelligence", "Endurance", "Strength", "Dexterity", "Magic", "Faith", "Luck" };
     static const char *kClasses[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
     static const char *kNames[6] = { "Slayer", "Ostrava", "Biorr", "Yuria", "Freke", "Selen" };
-    static const char *kSliders[9] = { "Hair Style", "Skin Red", "Skin Green", "Skin Blue", "Hair Red", "Hair Green", "Hair Blue", "Randomize", "Similar Face" };
+    static const char *kSliders[15] = { "Hair Style", "Skin Red", "Skin Green", "Skin Blue", "Hair Red", "Hair Green", "Hair Blue", "Brow Height", "Nose Length", "Nose Width", "Cheek Width", "Jaw Width", "Chin Length", "Randomize", "Similar Face" };
     UiPack uip;
     int has_ui = (load_ui_pack(&uip, "assets/create_ui.ppak") == 0);
     uint8_t *pg_prof = has_ui ? NULL : load_rgba_512("assets/cc_page_profile.rgba");
@@ -250,6 +288,8 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     int mode = 0, row = 0, name_idx = 0, gender = 1, cls = 1, hair_idx = 1, edit_row = 0, ok = 0;
     char custom_name[17] = "Slayer";
     int tune[6] = { 245, 240, 235, 120, 105, 95 };
+    int morph_w[6] = { 0, 0, 0, 0, 0, 0 };
+    FaceMorph fm; int has_fm = (load_face_morph(&fm, "assets/face_morph.ppak") == 0);
     float yaw = 0.0f;
     load_gender_pack(&cp, gender); load_class_pack(&cp, gender, cls); load_hair_pack(&cp, gender, hair_idx); load_hair_pack(&cp, gender, hair_idx);
     while (g_active) {
@@ -269,8 +309,8 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             if (pr & (PSP_CTRL_CROSS | PSP_CTRL_START)) { if (row == 0 && (pr & PSP_CTRL_CROSS)) { open_psp_osk(custom_name, pad, prev); continue; }
                 if (row == 3) { mode = 1; continue; } if (row == 4 || (pr & PSP_CTRL_START)) { ok = 1; break; } }
         } else {
-            if (pr & PSP_CTRL_UP) edit_row = (edit_row + 8) % 9;
-            if (pr & PSP_CTRL_DOWN) edit_row = (edit_row + 1) % 9;
+            if (pr & PSP_CTRL_UP) edit_row = (edit_row + 14) % 15;
+            if (pr & PSP_CTRL_DOWN) edit_row = (edit_row + 1) % 15;
             if (edit_row == 0) {
                 if (pr & PSP_CTRL_LEFT) { hair_idx = (hair_idx == 1) ? 7 : hair_idx - 1; load_hair_pack(&cp, gender, hair_idx); }
                 if (pr & PSP_CTRL_RIGHT) { hair_idx = (hair_idx % 7) + 1; load_hair_pack(&cp, gender, hair_idx); }
@@ -278,9 +318,17 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
                 int ti = edit_row - 1;
                 if ((pad->Buttons & PSP_CTRL_LEFT) && tune[ti] > 0) tune[ti] -= 2;
                 if ((pad->Buttons & PSP_CTRL_RIGHT) && tune[ti] < 255) tune[ti] += 2;
+            } else if (edit_row <= 12) {
+                int mi = edit_row - 7;
+                int chg = 0;
+                if ((pad->Buttons & PSP_CTRL_LEFT) && morph_w[mi] > -100) { morph_w[mi] -= 4; chg = 1; }
+                if ((pad->Buttons & PSP_CTRL_RIGHT) && morph_w[mi] < 100) { morph_w[mi] += 4; chg = 1; }
+                if (chg && has_fm) apply_face_morph(&cp, &fm, morph_w);
             } else if (pr & (PSP_CTRL_CROSS | PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
                 uint32_t seed = g_frame_idx * 1664525u + 1013904223u;
-                if (edit_row == 7) {
+                if (edit_row == 13) {
+                    for (int k = 0; k < 6; ++k) { seed = seed * 1664525u + 1013904223u; morph_w[k] = (int)((seed >> 16) % 161u) - 80; }
+                    if (has_fm) apply_face_morph(&cp, &fm, morph_w);
                     hair_idx = (int)((seed >> 8) % 7u) + 1;
                     load_hair_pack(&cp, gender, hair_idx);
                     int base = 145 + (int)((seed >> 12) % 105u);
@@ -348,14 +396,18 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             dsfont_draw(412.0f, 183.0f, 0.37f, 0xFFE6DCC8u, buf);
             dsfont_draw(36.0f, 253.0f, 0.34f, 0xFFC8B89Eu, "D-Pad: Select Item   X: Select   O: Back   Analog: Rotate");
         } else {
-            for (int i = 0; i < 9; ++i) {
+            int start_i = (edit_row >= 9) ? (edit_row - 8) : 0;
+            for (int row_vis = 0; row_vis < 9; ++row_vis) {
+                int i = start_i + row_vis;
                 if (i <= 6) {
                     int val = (i == 0) ? hair_idx : tune[i - 1];
                     snprintf(buf, sizeof(buf), "%s: %d", kSliders[i], val);
+                } else if (i <= 12) {
+                    snprintf(buf, sizeof(buf), "%s: %d", kSliders[i], morph_w[i - 7]);
                 } else {
                     snprintf(buf, sizeof(buf), "[ %s ]", kSliders[i]);
                 }
-                dsfont_draw(24.0f, 48.0f + (float)i * 19.0f, 0.38f, (i == edit_row) ? 0xFF70D8FFu : 0xFFE6DCC8u, buf);
+                dsfont_draw(24.0f, 48.0f + (float)row_vis * 19.0f, 0.38f, (i == edit_row) ? 0xFF70D8FFu : 0xFFE6DCC8u, buf);
             }
             dsfont_draw(24.0f, 232.0f, 0.36f, 0xFFE6DCC8u, "O / Start: Done   Analog: Rotate");
         }
@@ -363,6 +415,6 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         sceDisplayWaitVblankStart(); sceGuSwapBuffers(); ++g_frame_idx;
     }
     free(cp.ft); free(cp.fv); free(cp.bt); free(cp.at); free(cp.ht); free(cp.bv); free(cp.av); free(cp.hv);
-    free(uip.items); free(uip.atlas); free(pg_prof); free(pg_edit);
+    free(fm.base); free(fm.deltas); free(uip.items); free(uip.atlas); free(pg_prof); free(pg_edit);
     return ok;
 }
