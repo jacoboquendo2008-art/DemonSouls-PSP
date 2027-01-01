@@ -2,10 +2,13 @@
 #include <pspkernel.h>
 #include <pspctrl.h>
 #include <pspdisplay.h>
+#include <pspdebug.h>
 #include <pspgu.h>
+#include <pspaudio.h>
 #include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 PSP_MODULE_INFO("despspport", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
@@ -20,10 +23,12 @@ typedef struct {
 static unsigned int __attribute__((aligned(16))) g_title_list[65536];
 static TitleVert __attribute__((aligned(16))) g_quad[2];
 static volatile int g_active = 1;
+static volatile int g_bgm_playing = 0;
 
 static int on_exit_cb(int a1, int a2, void *c) {
     (void)a1; (void)a2; (void)c;
     g_active = 0;
+    g_bgm_playing = 0;
     return 0;
 }
 
@@ -35,10 +40,31 @@ static int cb_thread(SceSize args, void *argp) {
     return 0;
 }
 
-static void gu_setup_2d(void) {
-    void *fb0 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
-    void *fb1 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
-    void *zb  = guGetStaticVramBuffer(512, 272, GU_PSM_4444);
+static int bgm_thread(SceSize args, void *argp) {
+    (void)args; (void)argp;
+    FILE *fp = fopen("assets/menu_bgm.pcm", "rb");
+    if (!fp) return 0;
+    const int samples = 1024;
+    const size_t chunk_bytes = (size_t)samples * 4u;
+    int16_t *buf = (int16_t *)memalign(64, chunk_bytes);
+    int ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, samples, PSP_AUDIO_FORMAT_STEREO);
+    if (buf && ch >= 0) {
+        while (g_bgm_playing && g_active) {
+            size_t got = fread(buf, 1, chunk_bytes, fp);
+            if (got < chunk_bytes) {
+                memset(((uint8_t *)buf) + got, 0, chunk_bytes - got);
+                fseek(fp, 0, SEEK_SET);
+            }
+            sceAudioOutputBlocking(ch, PSP_AUDIO_VOLUME_MAX, buf);
+        }
+    }
+    if (ch >= 0) sceAudioChRelease(ch);
+    free(buf);
+    fclose(fp);
+    return 0;
+}
+
+static void gu_setup_2d(void *fb0, void *fb1, void *zb) {
     sceGuInit();
     sceGuStart(GU_DIRECT, g_title_list);
     sceGuDrawBuffer(GU_PSM_8888, fb0, 512);
@@ -61,7 +87,7 @@ static void gu_setup_2d(void) {
     sceGuDisplay(GU_TRUE);
 }
 
-static void draw_tex_quad(const void *tex, int tw, int th, float u1, float v1, uint32_t col) {
+static void render_tex_frame(const void *tex, int tw, int th, float u1, float v1, uint32_t col) {
     g_quad[0] = (TitleVert){ 0.0f, 0.0f, col, 0.0f,   0.0f,   0.0f };
     g_quad[1] = (TitleVert){ u1,   v1,   col, 480.0f, 272.0f, 0.0f };
     sceKernelDcacheWritebackAll();
@@ -72,16 +98,17 @@ static void draw_tex_quad(const void *tex, int tw, int th, float u1, float v1, u
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
     sceGuFinish();
     sceGuSync(0, 0);
-    sceDisplayWaitVblankStart();
-    sceGuSwapBuffers();
 }
 
 static void play_boot_and_title(void) {
-    gu_setup_2d();
+    void *fb0 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
+    void *fb1 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
+    void *zb  = guGetStaticVramBuffer(512, 272, GU_PSM_4444);
+    gu_setup_2d(fb0, fb1, zb);
+
     SceCtrlData pad;
     uint32_t prev = 0u;
 
-    /* 1. Sequential PS3 boot logos with fade-in, hold, and fade-out (skippable) */
     const char *splashes[3] = { "assets/splash_0.rgba", "assets/splash_1.rgba", "assets/splash_2.rgba" };
     const size_t sbytes = 512u * 512u * 4u;
     uint8_t *sbuf = (uint8_t *)memalign(16, sbytes);
@@ -102,8 +129,9 @@ static void play_boot_and_title(void) {
                     uint32_t alpha = 255u;
                     if (t < 20) alpha = (uint32_t)(t * 255 / 20);
                     else if (t >= 100) alpha = (uint32_t)((119 - t) * 255 / 20);
-                    uint32_t col = (alpha << 24) | 0x00FFFFFFu;
-                    draw_tex_quad(sbuf, 512, 512, 480.0f, 272.0f, col);
+                    render_tex_frame(sbuf, 512, 512, 480.0f, 272.0f, (alpha << 24) | 0x00FFFFFFu);
+                    sceDisplayWaitVblankStart();
+                    sceGuSwapBuffers();
                     ++t;
                 }
             } else if (fp) {
@@ -114,7 +142,10 @@ static void play_boot_and_title(void) {
         free(sbuf);
     }
 
-    /* 2. Looping ds_title.pam video until Start or Cross */
+    g_bgm_playing = 1;
+    int ath = sceKernelCreateThread("des_bgm", bgm_thread, 0x12, 0x4000, 0, 0);
+    if (ath >= 0) sceKernelStartThread(ath, 0, 0);
+
     FILE *lf = fopen("assets/title_loop.bin", "rb");
     uint32_t hdr[4] = { 0u, 0u, 0u, 0u };
     uint8_t *loop_buf = NULL;
@@ -128,19 +159,82 @@ static void play_boot_and_title(void) {
     }
     if (lf) fclose(lf);
 
+    pspDebugScreenInitEx(fb0, PSP_DISPLAY_PIXEL_FORMAT_8888, 0);
+    int menu_open = 0;
+    int options_open = 0;
+    int cursor = 0;
+    int invert_cam = 0;
     uint32_t tick = 0u;
+    const char *items[3] = { "NEW GAME", "LOAD GAME", "OPTIONS" };
+
     while (g_active) {
         sceCtrlReadBufferPositive(&pad, 1);
         uint32_t pressed = pad.Buttons & ~prev;
         prev = pad.Buttons;
-        if (pressed & (PSP_CTRL_START | PSP_CTRL_CROSS)) break;
+
+        if (!menu_open) {
+            if (pressed & (PSP_CTRL_START | PSP_CTRL_CROSS)) {
+                menu_open = 1;
+                cursor = 0;
+            }
+        } else if (options_open) {
+            if (pressed & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_CROSS)) {
+                invert_cam = !invert_cam;
+            }
+            if (pressed & PSP_CTRL_CIRCLE) {
+                options_open = 0;
+            }
+        } else {
+            if (pressed & PSP_CTRL_UP)   cursor = (cursor + 2) % 3;
+            if (pressed & PSP_CTRL_DOWN) cursor = (cursor + 1) % 3;
+            if (pressed & PSP_CTRL_CIRCLE) {
+                menu_open = 0;
+            } else if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_START)) {
+                if (cursor == 2) {
+                    options_open = 1;
+                } else {
+                    break;
+                }
+            }
+        }
+
         if (loop_buf) {
             uint32_t fi = (tick / 4u) % hdr[1];
-            draw_tex_quad(loop_buf + (size_t)fi * fbytes, 256, 256, 256.0f, 144.0f, 0xFFFFFFFFu);
+            render_tex_frame(loop_buf + (size_t)fi * fbytes, 256, 256, 256.0f, 144.0f, 0xFFFFFFFFu);
         }
+
+        void *draw_fb = ((tick & 1u) == 0u) ? fb0 : fb1;
+        pspDebugScreenSetOffset((int)(uintptr_t)draw_fb);
+        pspDebugScreenEnableBackColor(0);
+        if (!menu_open) {
+            if (((tick / 24u) & 1u) == 0u) {
+                pspDebugScreenSetTextColor(0xFFE6DCC8u);
+                pspDebugScreenSetXY(24, 24);
+                pspDebugScreenPrintf("PRESS START BUTTON");
+            }
+        } else if (options_open) {
+            pspDebugScreenSetTextColor(0xFFE6DCC8u);
+            pspDebugScreenSetXY(20, 21);
+            pspDebugScreenPrintf("CAMERA X: %s", invert_cam ? "INVERTED" : "NORMAL");
+            pspDebugScreenSetXY(20, 24);
+            pspDebugScreenPrintf("O: BACK");
+        } else {
+            int i = 0;
+            while (i != 3) {
+                pspDebugScreenSetTextColor((i == cursor) ? 0xFF66D8FFu : 0xFFC0B6A2u);
+                pspDebugScreenSetXY(26, 20 + i * 2);
+                pspDebugScreenPrintf("%s %s", (i == cursor) ? ">" : " ", items[i]);
+                ++i;
+            }
+        }
+
+        sceDisplayWaitVblankStart();
+        sceGuSwapBuffers();
         ++tick;
     }
 
+    g_bgm_playing = 0;
+    if (ath >= 0) sceKernelWaitThreadEnd(ath, NULL);
     free(loop_buf);
     sceGuTerm();
 }

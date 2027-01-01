@@ -3,7 +3,7 @@ OBJS = src/main.o src/anim_rig.o src/world.o src/renderer_gu.o
 
 CFLAGS = -O2 -G0 -Wall
 ASFLAGS = $(CFLAGS)
-LIBS = -lpspgum -lpspgu -lm
+LIBS = -lpspgum -lpspgu -lpspaudio -lm
 
 BUILD_PRX = 1
 EXTRA_TARGETS = EBOOT.PBP
