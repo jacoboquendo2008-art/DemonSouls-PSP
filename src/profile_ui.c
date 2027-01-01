@@ -113,7 +113,7 @@ static void draw_model(const CharPack *cp, int x0, int y0, int x1, int y1, float
     } else if (cp->body_vc && cp->bt && cp->bv) {
         sceGuColor(skin); sceGuTexImage(0, 256, 256, 256, cp->bt); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->body_vc, 0, cp->bv);
     }
-    if (cp->hair_vc && cp->ht && cp->hv) { sceGuColor(hair); sceGuTexImage(0, 256, 256, 256, cp->ht); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->hair_vc, 0, cp->hv); }
+    if (cp->hair_vc && cp->ht && cp->hv) { sceGuEnable(GU_ALPHA_TEST); sceGuAlphaFunc(GU_GREATER, 0x40, 0xFF); sceGuColor(hair); sceGuTexImage(0, 256, 256, 256, cp->ht); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->hair_vc, 0, cp->hv); sceGuDisable(GU_ALPHA_TEST); }
     sceGuColor(0xFFFFFFFFu); sceGuScissor(0, 0, 480, 272); sceGuDisable(GU_DEPTH_TEST);
 }
 static void open_psp_osk(char name_buf[17], SceCtrlData *pad, uint32_t *prev) {
