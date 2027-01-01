@@ -10,7 +10,7 @@
 #include <string.h>
 
 typedef struct { float u, v; uint32_t col; float x, y, z; } UiVert;
-typedef struct { uint32_t fvc, hvc; uint8_t *ft, *ht; UiVert *fv, *hv; float cx, cy, cz, sc; } HeadMesh;
+typedef struct { uint32_t fvc, hvc, head_vc; uint8_t *ft, *ht; UiVert *fv, *hv; float cx, cy, cz, sc; } HeadMesh;
 
 extern unsigned int g_title_list[65536];
 extern UiVert g_quad[2];
@@ -27,7 +27,7 @@ static int load_head(HeadMesh *hp, const char *path) {
     uint32_t h[4];
     if (fread(h, 4, 4, fp) != 4 || h[0] != 0x48534544u) { fclose(fp); return -1; }
     size_t tb = 256u * 256u * 4u;
-    hp->fvc = h[1]; hp->hvc = h[2];
+    hp->fvc = h[1]; hp->hvc = h[2]; hp->head_vc = (h[3] > 0u && h[3] <= h[1]) ? h[3] : h[1];
     hp->ft = (uint8_t *)memalign(16, tb); hp->ht = (uint8_t *)memalign(16, tb);
     hp->fv = hp->fvc ? (UiVert *)memalign(16, hp->fvc * sizeof(UiVert)) : NULL;
     hp->hv = hp->hvc ? (UiVert *)memalign(16, hp->hvc * sizeof(UiVert)) : NULL;
@@ -60,13 +60,13 @@ static uint32_t pack_rgb(int r, int g, int b) {
     if (b < 0) b = 0; if (b > 255) b = 255;
     return 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
 }
-static void draw_model(const HeadMesh *hp, int x0, int y0, int x1, int y1, float ex, float dist, float yaw, uint32_t skin, uint32_t hair) {
+static void draw_model(const HeadMesh *hp, int x0, int y0, int x1, int y1, float ex, float ey, float dist, float yaw, uint32_t skin, uint32_t hair, int bust_only) {
     sceGuScissor(x0, y0, x1, y1);
     sceGuEnable(GU_DEPTH_TEST); sceGuDepthFunc(GU_GEQUAL); sceGuDepthRange(65535, 0);
     sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexScale(1.0f, 1.0f);
     sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
     sceGumPerspective(34.0f, 480.0f / 272.0f, 0.2f, 25.0f);
-    ScePspFVector3 eye = { ex, 0.0f, dist }, tgt = { ex, 0.0f, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
+    ScePspFVector3 eye = { ex, ey, dist }, tgt = { ex, ey, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
     sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
     ScePspFVector3 sc = { hp->sc, hp->sc, hp->sc }, tr = { -hp->cx, -hp->cy, -hp->cz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
@@ -74,7 +74,7 @@ static void draw_model(const HeadMesh *hp, int x0, int y0, int x1, int y1, float
     if (hp->fvc) {
         sceGuColor(skin);
         sceGuTexImage(0, 256, 256, 256, hp->ft);
-        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)hp->fvc, 0, hp->fv);
+        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, bust_only ? (int)hp->head_vc : (int)hp->fvc, 0, hp->fv);
     }
     if (hp->hvc) {
         sceGuColor(hair);
@@ -147,25 +147,35 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
         }
         if (has) {
-            draw_model(&hp, 148, 60, 290, 240, -0.04f, 4.6f, yaw, skin, hair);
+            draw_model(&hp, 292, 60, 431, 238, -0.45f, 0.0f, 4.3f, yaw, 0xFFB8B8B8u, 0xFF909090u, 0);
+            draw_model(&hp, 148, 105, 286, 238, 0.0f, 0.42f, 1.05f, yaw, skin, hair, 1);
         }
 
         char buf[64];
         if (mode == 0) {
-            dsfont_draw(52.0f, 59.0f,  0.40f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, kNames[name_idx]);
-            dsfont_draw(52.0f, 74.0f,  0.40f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, gender ? "Female" : "Male");
-            dsfont_draw(52.0f, 89.0f,  0.40f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, kClasses[cls]);
-            dsfont_draw(52.0f, 104.0f, 0.36f, (row == 3) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Edit Appearance");
-            dsfont_draw(52.0f, 226.0f, 0.44f, (row == 4) ? 0xFF70D8FFu : 0xFFE6DCC8u, "OK");
+            dsfont_draw(46.0f, 10.0f,  0.56f, 0xFFEDE4D2u, "Create Profile");
+            dsfont_draw(38.0f, 34.0f,  0.38f, 0xFFCBB696u, "Edit your character's appearance.");
+            dsfont_draw(54.0f, 60.0f,  0.38f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Name");
+            dsfont_draw(54.0f, 75.0f,  0.38f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Gender");
+            dsfont_draw(54.0f, 90.0f,  0.38f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Class");
+            dsfont_draw(54.0f, 105.0f, 0.34f, (row == 3) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Edit Appearance");
+            dsfont_draw(194.0f, 60.0f, 0.38f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, kNames[name_idx]);
+            dsfont_draw(194.0f, 75.0f, 0.38f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, gender ? "Female" : "Male");
+            dsfont_draw(194.0f, 90.0f, 0.38f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, kClasses[cls]);
+            dsfont_draw(86.0f, 226.0f, 0.44f, (row == 4) ? 0xFF70D8FFu : 0xFFE6DCC8u, "OK");
             int sum = 0;
             for (int s = 0; s < 8; ++s) {
                 int v = (int)rows[cls][kOffs[s]];
                 sum += v;
-                snprintf(buf, sizeof(buf), "%s %d", kStats[s], v);
-                dsfont_draw(316.0f, 67.0f + (float)s * 14.0f, 0.38f, 0xFFE6DCC8u, buf);
+                float sy = 67.0f + (float)s * 14.0f;
+                dsfont_draw(316.0f, sy, 0.37f, 0xFFE6DCC8u, kStats[s]);
+                snprintf(buf, sizeof(buf), "%2d", v);
+                dsfont_draw(412.0f, sy, 0.37f, 0xFFE6DCC8u, buf);
             }
-            snprintf(buf, sizeof(buf), "Soul Level %d", (sum - 79 < 1) ? 1 : (sum - 79));
-            dsfont_draw(316.0f, 183.0f, 0.38f, 0xFFE6DCC8u, buf);
+            dsfont_draw(316.0f, 183.0f, 0.37f, 0xFFE6DCC8u, "Soul Level");
+            snprintf(buf, sizeof(buf), "%2d", (sum - 79 < 1) ? 1 : (sum - 79));
+            dsfont_draw(412.0f, 183.0f, 0.37f, 0xFFE6DCC8u, buf);
+            dsfont_draw(36.0f, 253.0f, 0.34f, 0xFFC8B89Eu, "D-Pad: Select Item   X: Select   O: Back   Analog: Rotate");
         } else {
             for (int i = 0; i < 6; ++i) {
                 snprintf(buf, sizeof(buf), "%s: %d", kSliders[i], tune[i]);
