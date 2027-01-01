@@ -12,16 +12,57 @@
 #include "player_profile.h"
 typedef struct { float u, v; uint32_t col; float x, y, z; } MapVert;
 typedef struct { uint32_t off, sz; } PpakEnt;
+typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
+typedef struct { uint32_t first, count, bones; float dur; } AnimClip;
+typedef struct { uint32_t nclips; AnimClip clips[5]; float *samples; } AnimBank;
 typedef struct {
     uint32_t head_vc, armor_vc, hair_vc;
     uint8_t *ft, *at, *ht;
     MapVert *fv, *av, *hv;
 } WorldPlayer;
+extern unsigned int g_title_list[65536];
+extern MapVert g_quad[2];
+extern volatile int g_active;
+extern void dsfont_draw(float x, float y, float scale, uint32_t col, const char *s);
 static uint32_t wp_abgr(int r, int g, int b) {
     if (r < 0) r = 0; if (r > 255) r = 255;
     if (g < 0) g = 0; if (g > 255) g = 255;
     if (b < 0) b = 0; if (b > 255) b = 255;
     return 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
+}
+static void anim_load(AnimBank *ab, const char *path) {
+    memset(ab, 0, sizeof(*ab));
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return;
+    uint32_t h[4]; PpakEnt e[2];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 2u || fread(e, sizeof(PpakEnt), 2, fp) != 2) { fclose(fp); return; }
+    uint32_t nc = (h[3] <= 5u) ? h[3] : 5u;
+    fseek(fp, (long)e[0].off, SEEK_SET);
+    if (fread(ab->clips, sizeof(AnimClip), nc, fp) != nc) { fclose(fp); return; }
+    float *buf = e[1].sz ? (float *)memalign(16, e[1].sz) : NULL;
+    fseek(fp, (long)e[1].off, SEEK_SET);
+    if (!buf || fread(buf, 1, e[1].sz, fp) != e[1].sz) { free(buf); fclose(fp); return; }
+    fclose(fp);
+    ab->nclips = nc; ab->samples = buf;
+}
+static void anim_sample_root(const AnimBank *ab, uint32_t cid, float t, float *oy, float *pitch, float *roll) {
+    *oy = 0.0f; *pitch = 0.0f; *roll = 0.0f;
+    if (!ab->samples || cid >= ab->nclips) return;
+    const AnimClip *c = &ab->clips[cid];
+    if (!c->count || !c->bones) return;
+    float dur = (c->dur > 0.01f) ? c->dur : 1.0f;
+    float u = fmodf(t, dur) / dur;
+    uint32_t fi = (uint32_t)(u * (float)c->count);
+    if (fi >= c->count) fi = c->count - 1u;
+    uint32_t bi = (c->bones > 1u) ? 1u : 0u;
+    const float *smp = &ab->samples[((c->first + fi) * c->bones + bi) * 7u];
+    *oy = smp[1] * 0.08f;
+    float qx = smp[3], qy = smp[4], qz = smp[5], qw = smp[6];
+    float sp = 2.0f * (qw * qx - qz * qy);
+    if (sp > 1.0f) sp = 1.0f;
+    if (sp < -1.0f) sp = -1.0f;
+    *pitch = asinf(sp) * 0.25f;
+    *roll = atan2f(2.0f * (qw * qz + qx * qy), 1.0f - 2.0f * (qx * qx + qz * qz)) * 0.2f;
 }
 static void wp_load_3chunk(const char *path, uint8_t **tex, MapVert **verts, uint32_t *vc, uint32_t tint) {
     FILE *fp = fopen(path, "rb");
@@ -38,22 +79,6 @@ static void wp_load_3chunk(const char *path, uint8_t **tex, MapVert **verts, uin
     uint32_t n = e[2].sz / (uint32_t)sizeof(MapVert);
     for (uint32_t i = 0; i < n; ++i) vb[i].col = tint;
     *tex = tb; *verts = vb; *vc = n;
-}
-static void wp_load(WorldPlayer *wp) {
-    memset(wp, 0, sizeof(*wp));
-    char g = g_player.gender ? 'f' : 'm';
-    int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
-    int hi = (g_player.hair_idx >= 1 && g_player.hair_idx <= 7) ? g_player.hair_idx : 1;
-    uint32_t skin = wp_abgr(g_player.tune[0] ? g_player.tune[0] : 245, g_player.tune[1] ? g_player.tune[1] : 240, g_player.tune[2] ? g_player.tune[2] : 235);
-    uint32_t hair = wp_abgr(g_player.tune[3] ? g_player.tune[3] : 120, g_player.tune[4] ? g_player.tune[4] : 105, g_player.tune[5] ? g_player.tune[5] : 95);
-    char path[48];
-    snprintf(path, sizeof(path), "assets/face_%c.ppak", g);
-    wp_load_3chunk(path, &wp->ft, &wp->fv, &wp->head_vc, skin);
-    snprintf(path, sizeof(path), "assets/class_%c%d.ppak", g, ci);
-    wp_load_3chunk(path, &wp->at, &wp->av, &wp->armor_vc, 0xFFFFFFFFu);
-    snprintf(path, sizeof(path), "assets/hair_%c%d.ppak", g, hi);
-    wp_load_3chunk(path, &wp->ht, &wp->hv, &wp->hair_vc, hair);
-    wp_apply_morph(wp);
 }
 static void wp_apply_morph(WorldPlayer *wp) {
     if (!wp->fv || !wp->head_vc) return;
@@ -73,25 +98,35 @@ static void wp_apply_morph(WorldPlayer *wp) {
     if (ok) {
         uint32_t n = meta[0];
         for (uint32_t i = 0; i < n; ++i) {
-            float x = base[i * 3u + 0u];
-            float y = base[i * 3u + 1u];
-            float z = base[i * 3u + 2u];
+            float x = base[i * 3u + 0u], y = base[i * 3u + 1u], z = base[i * 3u + 2u];
             for (uint32_t k = 0; k < 6u; ++k) {
                 float w = (float)g_player.morph_w[k] / 100.0f;
                 uint32_t di = (k * n + i) * 3u;
-                x += w * deltas[di + 0u];
-                y += w * deltas[di + 1u];
-                z += w * deltas[di + 2u];
+                x += w * deltas[di + 0u]; y += w * deltas[di + 1u]; z += w * deltas[di + 2u];
             }
             wp->fv[i].x = x; wp->fv[i].y = y; wp->fv[i].z = z;
         }
     }
     free(base); free(deltas);
 }
+static void wp_load(WorldPlayer *wp) {
+    memset(wp, 0, sizeof(*wp));
+    char g = g_player.gender ? 'f' : 'm';
+    int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
+    int hi = (g_player.hair_idx >= 1 && g_player.hair_idx <= 7) ? g_player.hair_idx : 1;
+    uint32_t skin = wp_abgr(g_player.tune[0] ? g_player.tune[0] : 245, g_player.tune[1] ? g_player.tune[1] : 240, g_player.tune[2] ? g_player.tune[2] : 235);
+    uint32_t hair = wp_abgr(g_player.tune[3] ? g_player.tune[3] : 120, g_player.tune[4] ? g_player.tune[4] : 105, g_player.tune[5] ? g_player.tune[5] : 95);
+    char path[48];
+    snprintf(path, sizeof(path), "assets/face_%c.ppak", g);
+    wp_load_3chunk(path, &wp->ft, &wp->fv, &wp->head_vc, skin);
+    snprintf(path, sizeof(path), "assets/class_%c%d.ppak", g, ci);
+    wp_load_3chunk(path, &wp->at, &wp->av, &wp->armor_vc, 0xFFFFFFFFu);
+    snprintf(path, sizeof(path), "assets/hair_%c%d.ppak", g, hi);
+    wp_load_3chunk(path, &wp->ht, &wp->hv, &wp->hair_vc, hair);
+    wp_apply_morph(wp);
+}
 static int wp_snap_ground(const MapVert *verts, uint32_t total_vc, float px, float pz, float cur_y, float *out_y) {
-    int found = 0;
-    float best_y = -1e9f;
-    float max_step_y = cur_y + 1.6f;
+    int found = 0; float best_y = -1e9f; float max_step_y = cur_y + 1.6f;
     for (uint32_t i = 0; i + 2u < total_vc; i += 3u) {
         const MapVert *a = &verts[i], *b = &verts[i + 1u], *c = &verts[i + 2u];
         float minx = a->x < b->x ? (a->x < c->x ? a->x : c->x) : (b->x < c->x ? b->x : c->x);
@@ -116,14 +151,16 @@ static int wp_snap_ground(const MapVert *verts, uint32_t total_vc, float px, flo
     if (found) *out_y = best_y;
     return found;
 }
-static void wp_draw(const WorldPlayer *wp, float px, float py, float pz, float yaw, float anim_t, float move_amt) {
+static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, float px, float py, float pz, float yaw, float anim_t, float move_amt) {
+    float roy = 0.0f, rpitch = 0.0f, rroll = 0.0f;
+    anim_sample_root(ab, cid, anim_t, &roy, &rpitch, &rroll);
     float breath = sinf(anim_t * 2.2f) * 0.012f * (1.0f - move_amt);
     float bob = fabsf(sinf(anim_t * 8.5f)) * 0.055f * move_amt;
     float sway = sinf(anim_t * 4.25f) * 0.045f * move_amt;
-    float lean = -0.09f * move_amt;
-    ScePspFVector3 tr = { px, py + breath + bob, pz };
+    float lean = -0.09f * move_amt + rpitch;
+    ScePspFVector3 tr = { px, py + breath + bob + roy, pz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
-    sceGumTranslate(&tr); sceGumRotateY(yaw + 3.14159265f + sway); sceGumRotateX(lean); sceGumUpdateMatrix();
+    sceGumTranslate(&tr); sceGumRotateY(yaw + 3.14159265f + sway); sceGumRotateX(lean); sceGumRotateZ(rroll); sceGumUpdateMatrix();
     if (wp->head_vc && wp->ft && wp->fv) {
         sceGuTexImage(0, 256, 256, 256, wp->ft);
         sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->head_vc, 0, wp->fv);
@@ -142,11 +179,6 @@ static void wp_draw(const WorldPlayer *wp, float px, float py, float pz, float y
 static void wp_free(WorldPlayer *wp) {
     free(wp->ft); free(wp->fv); free(wp->at); free(wp->av); free(wp->ht); free(wp->hv);
 }
-typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
-extern unsigned int g_title_list[65536];
-extern MapVert g_quad[2];
-extern volatile int g_active;
-extern void dsfont_draw(float x, float y, float scale, uint32_t col, const char *s);
 void play_opening_cutscene(void) {
     FILE *fp = fopen("assets/opening.pvid", "rb");
     if (!fp) return;
@@ -169,8 +201,7 @@ void play_opening_cutscene(void) {
         sceKernelDcacheWritebackAll();
         for (int r = 0; r < 4 && g_active; ++r) {
             sceGuStart(GU_DIRECT, g_title_list);
-            wp_draw(&wp, px, py, pz, yaw, anim_t, move_amt);
-        sceGuDisable(GU_DEPTH_TEST);
+            sceGuDisable(GU_DEPTH_TEST);
             sceGuEnable(GU_TEXTURE_2D);
             sceGuTexMode(GU_PSM_5650, 0, 0, 0);
             sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGB);
@@ -207,9 +238,11 @@ static int run_map_block(const char *path) {
     static const char *kClsNames[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
     int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
     float move_spd = 0.28f + (float)g_player.stats[4] * 0.008f;
+    AnimBank ab; anim_load(&ab, "assets/c0000_anim.ppak");
     WorldPlayer wp; wp_load(&wp);
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
-    float px = verts[0].x, py = verts[0].y, pz = verts[0].z, yaw = 0.0f, anim_t = 0.0f;
+    float px = verts[0].x, py = verts[0].y, pz = verts[0].z, yaw = 0.0f, anim_t = 0.0f, act_timer = 0.0f;
+    uint32_t act_clip = 0u;
     (void)wp_snap_ground(verts, total_vc, px, pz, py + 2.0f, &py);
     sceKernelDcacheWritebackAll();
     int next_blk = 0;
@@ -220,6 +253,9 @@ static int run_map_block(const char *path) {
         uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
         if (pr & PSP_CTRL_START) break;
         if (pr & PSP_CTRL_SELECT) { next_blk = 1; break; }
+        if ((pr & PSP_CTRL_CIRCLE) && ab.nclips > 2u) { act_clip = 2u; act_timer = ab.clips[2].dur; }
+        else if ((pr & PSP_CTRL_CROSS) && ab.nclips > 4u) { act_clip = 4u; act_timer = ab.clips[4].dur; }
+        if (act_timer > 0.0f) { act_timer -= 1.0f / 60.0f; if (act_timer <= 0.0f) act_clip = 0u; }
         if (pad.Buttons & PSP_CTRL_LEFT)  yaw += 0.04f;
         if (pad.Buttons & PSP_CTRL_RIGHT) yaw -= 0.04f;
         if (pad.Buttons & PSP_CTRL_LTRIGGER) py -= 0.25f;
@@ -261,6 +297,8 @@ static int run_map_block(const char *path) {
             sceGuTexImage(0, 128, 128, 128, texs + (size_t)mb->tex_idx * (128u * 128u * 4u));
             sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)mb->count, 0, verts + mb->first_v);
         }
+        uint32_t cur_clip = (act_timer > 0.0f) ? act_clip : ((move_amt > 0.01f) ? 1u : 0u);
+        wp_draw(&wp, &ab, cur_clip, px, py, pz, yaw, anim_t, move_amt);
         sceGuDisable(GU_DEPTH_TEST);
         char hbuf[96];
         snprintf(hbuf, sizeof(hbuf), "%s  |  %s  SL %d", g_player.name[0] ? g_player.name : "Slayer", kClsNames[ci], g_player.soul_level);
@@ -272,7 +310,7 @@ static int run_map_block(const char *path) {
         sceGuFinish(); sceGuSync(0, 0);
         sceDisplayWaitVblankStart(); sceGuSwapBuffers();
     }
-    wp_free(&wp); free(texs); free(batches); free(verts);
+    free(ab.samples); wp_free(&wp); free(texs); free(batches); free(verts);
     return next_blk;
 }
 void run_tutorial_map(void) {
