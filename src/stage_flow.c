@@ -405,7 +405,7 @@ static int run_map_block(const char *path) {
     WorldPlayer wp; wp_load(&wp);
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
     float px = verts[0].x, py = verts[0].y, pz = verts[0].z;
-    float char_yaw = 0.0f, cam_yaw = 0.0f, cam_pitch = 0.22f, anim_t = 0.0f, act_timer = 0.0f;
+    float char_yaw = 0.0f, roll_yaw = 0.0f, cam_yaw = 0.0f, cam_pitch = 0.22f, anim_t = 0.0f, act_timer = 0.0f, act_dur = 0.567f;
     float lock_x = px, lock_y = py + 1.3f, lock_z = pz - 8.0f;
     int locked = 0, blocking = 0;
     uint32_t act_clip = 0u;
@@ -436,10 +436,17 @@ static int run_map_block(const char *path) {
         uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
         if (pr & PSP_CTRL_START) break;
         if (pr & PSP_CTRL_SELECT) { next_blk = 1; break; }
-        if ((pr & PSP_CTRL_CIRCLE) && ab.nclips > 2u) { act_clip = 2u; act_timer = ab.clips[2].dur; }
+        if ((pr & PSP_CTRL_CIRCLE) && act_timer <= 0.0f && ab.nclips > 2u) {
+            act_clip = 2u;
+            act_dur = (ab.clips[2].dur > 0.05f) ? ab.clips[2].dur : 0.567f;
+            act_timer = act_dur;
+            roll_yaw = char_yaw;
+            if (g_player.st >= 18) g_player.st -= 18;
+        }
         if ((pr & PSP_CTRL_RTRIGGER) && act_timer <= 0.0f) {
             act_clip = 4u;
-            act_timer = (ab.nclips > 4u && ab.clips[4].dur > 0.05f) ? ab.clips[4].dur : 0.45f;
+            act_dur = (ab.nclips > 4u && ab.clips[4].dur > 0.05f) ? ab.clips[4].dur : 0.45f;
+            act_timer = act_dur;
             if (g_player.st >= 12) g_player.st -= 12;
         }
         if (pr & PSP_CTRL_LTRIGGER) {
@@ -448,7 +455,19 @@ static int run_map_block(const char *path) {
         }
         blocking = (pad.Buttons & PSP_CTRL_LTRIGGER) ? 1 : 0;
         if (!blocking && g_player.st < g_player.max_st) g_player.st += 1;
-        if (act_timer > 0.0f) { act_timer -= 1.0f / 60.0f; if (act_timer <= 0.0f) act_clip = 0u; }
+        if (act_timer > 0.0f) {
+            if (act_clip == 2u) {
+                float u = 1.0f - (act_timer / act_dur);
+                if (u >= 0.06f && u <= 0.90f) {
+                    px -= sinf(roll_yaw) * 0.15f;
+                    pz -= cosf(roll_yaw) * 0.15f;
+                    float gy = py;
+                    if (wp_snap_ground(verts, total_vc, px, pz, py, &gy)) py = gy;
+                }
+            }
+            act_timer -= 1.0f / 60.0f;
+            if (act_timer <= 0.0f) act_clip = 0u;
+        }
         if (locked) {
             cam_yaw = atan2f(px - lock_x, pz - lock_z);
             char_yaw = cam_yaw;
@@ -509,7 +528,9 @@ static int run_map_block(const char *path) {
             sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)mb->count, 0, verts + mb->first_v);
         }
         uint32_t cur_clip = (act_timer > 0.0f) ? act_clip : ((move_amt > 0.01f) ? 1u : 0u);
-        wp_draw(&wp, &ab, cur_clip, px, py, pz, char_yaw, anim_t, blocking ? (move_amt * 0.5f) : move_amt);
+        float draw_t = (act_timer > 0.0f) ? (act_dur - act_timer) : anim_t;
+        float draw_yaw = (act_timer > 0.0f && act_clip == 2u) ? roll_yaw : char_yaw;
+        wp_draw(&wp, &ab, cur_clip, px, py, pz, draw_yaw, draw_t, blocking ? (move_amt * 0.5f) : move_amt);
         sceGuDisable(GU_DEPTH_TEST);
         hud_draw(hud_atlas, kClsNames[ci]);
         sceGuFinish(); sceGuSync(0, 0);
