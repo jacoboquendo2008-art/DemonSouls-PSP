@@ -124,7 +124,7 @@ static void load_gender_pack(CharPack *cp, int female) {
     cp->cx = 0.5f * (x0 + x1); cp->cy = 0.5f * (y0 + y1); cp->cz = 0.5f * (z0 + z1);
     cp->sc = (y1 - y0 > 0.001f) ? (1.0f / (y1 - y0)) : 1.0f;
     cp->hcy = 0.5f * (hy0 + hy1);
-    cp->hsc = (hy1 - hy0 > 0.001f) ? (0.28f / (hy1 - hy0)) : cp->sc;
+    cp->hsc = (hy1 - hy0 > 0.001f) ? (0.25f / (hy1 - hy0)) : cp->sc;
     sceKernelDcacheWritebackAll();
 }
 static void load_class_pack(CharPack *cp, int female, int cls) {
@@ -161,7 +161,7 @@ static void draw_model(const CharPack *cp, int x0, int y0, int x1, int y1, float
     ScePspFVector3 eye = { ex, cam_y, dist }, tgt = { ex, cam_y, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
     sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
     float use_sc = bust ? cp->hsc : cp->sc;
-    float use_cy = bust ? cp->hcy : cp->cy;
+    float use_cy = bust ? (cp->hcy + 0.055f) : cp->cy;
     ScePspFVector3 sc = { use_sc, use_sc, use_sc }, tr = { -cp->cx, -use_cy, -cp->cz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
     sceGumRotateY(yaw); sceGumScale(&sc); sceGumTranslate(&tr); sceGumUpdateMatrix();
