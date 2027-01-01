@@ -117,6 +117,37 @@ static void draw_screen_512(const void *tex, uint32_t col) {
     sceGuSwapBuffers();
 }
 
+static int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
+    uint8_t *slides[10];
+    for (int i = 0; i != 10; ++i) {
+        char path[48];
+        snprintf(path, sizeof(path), "assets/cc_%d.rgba", i);
+        slides[i] = load_rgba_512(path);
+    }
+    int cls = 0;
+    int confirmed = 0;
+    while (g_active) {
+        sceCtrlReadBufferPositive(pad, 1);
+        uint32_t pressed = pad->Buttons & ~(*prev);
+        *prev = pad->Buttons;
+        if (pressed & (PSP_CTRL_LEFT | PSP_CTRL_UP)) {
+            cls = (cls + 9) % 10;
+        } else if (pressed & (PSP_CTRL_RIGHT | PSP_CTRL_DOWN)) {
+            cls = (cls + 1) % 10;
+        } else if (pressed & PSP_CTRL_CIRCLE) {
+            confirmed = 0;
+            break;
+        } else if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_START)) {
+            confirmed = 1;
+            break;
+        }
+        draw_screen_512(slides[cls], 0xFFFFFFFFu);
+    }
+    for (int i = 0; i != 10; ++i) {
+        free(slides[i]);
+    }
+    return confirmed;
+}
 static void play_boot_and_title(void) {
     void *fb0 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
     void *fb1 = guGetStaticVramBuffer(512, 272, GU_PSM_8888);
@@ -178,7 +209,11 @@ static void play_boot_and_title(void) {
             if (pressed & PSP_CTRL_CIRCLE) {
                 menu_open = 0;
             } else if (pressed & (PSP_CTRL_CROSS | PSP_CTRL_START)) {
-                break;
+                if (cursor == 0) {
+                    if (run_char_creation(&pad, &prev)) break;
+                } else {
+                    break;
+                }
             }
             draw_screen_512(cursor ? tex_load : tex_new, 0xFFFFFFFFu);
         }
