@@ -21,14 +21,15 @@ void play_opening_cutscene(void) {
     if (fread(h, 4, 4, fp) != 4 || h[0] != 0x44495650u || h[3] == 0u) { fclose(fp); return; }
     uint32_t w = h[1], ht = h[2], nf = h[3];
     size_t fsz = (size_t)w * (size_t)ht * 2u;
-    uint16_t *fbuf = (uint16_t *)memalign(16, fsz);
-    if (!fbuf) { fclose(fp); return; }
+    uint16_t *fbufs[2] = { (uint16_t *)memalign(16, fsz), (uint16_t *)memalign(16, fsz) };
+    if (!fbufs[0] || !fbufs[1]) { free(fbufs[0]); free(fbufs[1]); fclose(fp); return; }
     SceCtrlData pad; sceCtrlReadBufferPositive(&pad, 1);
     uint32_t prev = pad.Buttons;
     for (uint32_t i = 0; i < nf && g_active; ++i) {
         sceCtrlReadBufferPositive(&pad, 1);
         uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
         if (pr & (PSP_CTRL_START | PSP_CTRL_CROSS)) break;
+        uint16_t *fbuf = fbufs[i & 1u];
         if (fread(fbuf, 1, fsz, fp) != fsz) break;
         g_quad[0] = (MapVert){ 0.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f };
         g_quad[1] = (MapVert){ (float)w, (float)ht, 0xFFFFFFFFu, 480.0f, 272.0f, 0.0f };
@@ -45,7 +46,11 @@ void play_opening_cutscene(void) {
             sceDisplayWaitVblankStart(); sceGuSwapBuffers();
         }
     }
-    free(fbuf); fclose(fp);
+    sceGuStart(GU_DIRECT, g_title_list);
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    sceGuFinish(); sceGuSync(0, 0);
+    free(fbufs[0]); free(fbufs[1]); fclose(fp);
 }
 void run_tutorial_map(void) {
     FILE *fp = fopen("assets/m08_00_00_00.pmap", "rb");
@@ -73,8 +78,8 @@ void run_tutorial_map(void) {
         float ay = ((float)pad.Ly - 128.0f) / 128.0f;
         if (fabsf(ax) > 0.2f || fabsf(ay) > 0.2f) {
             float s = sinf(yaw), c = cosf(yaw);
-            px += (ay * s + ax * c) * 0.35f;
-            pz += (ay * c - ax * s) * 0.35f;
+            px += (ay * s - ax * c) * 0.35f;
+            pz += (ay * c + ax * s) * 0.35f;
         }
         sceGuStart(GU_DIRECT, g_title_list);
         sceGuScissor(0, 0, 480, 272);
