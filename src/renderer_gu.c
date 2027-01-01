@@ -22,7 +22,7 @@ int renderer_init(void) {
     int k = 0;
     for (int i = -6; i != 7; ++i) {
         float p = (float)i * 1.5f;
-        uint32_t c = (i == 0) ? 0xFF7B93B4u : 0xFF2B333Du;
+        uint32_t c = (i == 0) ? 0xFFE0B860u : 0xFF55667Au;
         g_floor[k++] = (LineVert){ c,  p,    0.0f, -9.0f };
         g_floor[k++] = (LineVert){ c,  p,    0.0f,  9.0f };
         g_floor[k++] = (LineVert){ c, -9.0f, 0.0f,  p    };
@@ -55,7 +55,7 @@ int renderer_init(void) {
 
 void renderer_draw_frame(const Actor *a, const AnimRig *rig) {
     sceGuStart(GU_DIRECT, g_list);
-    sceGuClearColor(0xFF12161Cu);
+    sceGuClearColor(0xFF1E2633u);
     sceGuClearDepth(0);
     sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
 
@@ -75,6 +75,8 @@ void renderer_draw_frame(const Actor *a, const AnimRig *rig) {
 
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+    sceKernelDcacheWritebackAll();
     sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, 52, 0, g_floor);
 
     uint32_t bone_col = 0xFFD8D0C4u;
@@ -101,6 +103,8 @@ void renderer_draw_frame(const Actor *a, const AnimRig *rig) {
     ScePspFVector3 origin = { a->pos.x, a->pos.y, a->pos.z };
     sceGumTranslate(&origin);
     sceGumRotateY(a->yaw);
+    sceGumUpdateMatrix();
+    sceKernelDcacheWritebackAll();
     if (lverts > 0) {
         sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, lverts, 0, g_bones);
     }
