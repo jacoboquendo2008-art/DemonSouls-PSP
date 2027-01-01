@@ -11,7 +11,7 @@
 #include <string.h>
 typedef struct { float u, v; uint32_t col; float x, y, z; } UiVert;
 typedef struct { uint32_t off, sz; } PpakEntry;
-typedef struct { uint32_t head_vc, body_vc, armor_vc, hair_vc; uint8_t *bt, *at, *ht; UiVert *bv, *av, *hv; float cx, cy, cz, sc; } CharPack;
+typedef struct { uint32_t head_vc, body_vc, armor_vc, hair_vc; uint8_t *ft, *bt, *at, *ht; UiVert *fv, *bv, *av, *hv; float cx, cy, cz, sc, hcy, hsc; } CharPack;
 extern unsigned int g_title_list[65536];
 extern UiVert g_quad[2];
 extern volatile int g_active;
@@ -39,9 +39,24 @@ static int read_ppak(const char *path, uint32_t meta[2], uint8_t **tex, UiVert *
     sceKernelDcacheWritebackAll(); return 0;
 }
 static void load_gender_pack(CharPack *cp, int female) {
-    uint32_t meta[2] = { 0u, 0u };
-    if (read_ppak(female ? "assets/face_f.ppak" : "assets/face_m.ppak", meta, &cp->bt, &cp->bv, &cp->body_vc) != 0) return;
-    cp->head_vc = (meta[0] > 0u && meta[0] <= cp->body_vc) ? meta[0] : cp->body_vc;
+    FILE *fp = fopen(female ? "assets/face_f.ppak" : "assets/face_m.ppak", "rb");
+    if (!fp) return;
+    uint32_t h[4]; PpakEntry e[5];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 5u || fread(e, sizeof(PpakEntry), 5, fp) != 5) { fclose(fp); return; }
+    uint8_t *ft = (uint8_t *)memalign(16, e[1].sz);
+    UiVert  *fv = (UiVert *)memalign(16, e[2].sz);
+    uint8_t *bt = (uint8_t *)memalign(16, e[3].sz);
+    UiVert  *bv = (UiVert *)memalign(16, e[4].sz);
+    int ok = ft && fv && bt && bv;
+    if (ok) { fseek(fp, (long)e[1].off, SEEK_SET); ok = fread(ft, 1, e[1].sz, fp) == e[1].sz; }
+    if (ok) { fseek(fp, (long)e[2].off, SEEK_SET); ok = fread(fv, 1, e[2].sz, fp) == e[2].sz; }
+    if (ok) { fseek(fp, (long)e[3].off, SEEK_SET); ok = fread(bt, 1, e[3].sz, fp) == e[3].sz; }
+    if (ok) { fseek(fp, (long)e[4].off, SEEK_SET); ok = fread(bv, 1, e[4].sz, fp) == e[4].sz; }
+    fclose(fp);
+    if (!ok) { free(ft); free(fv); free(bt); free(bv); return; }
+    free(cp->ft); free(cp->fv); free(cp->bt); free(cp->bv);
+    cp->ft = ft; cp->fv = fv; cp->head_vc = e[2].sz / (uint32_t)sizeof(UiVert);
+    cp->bt = bt; cp->bv = bv; cp->body_vc = e[4].sz / (uint32_t)sizeof(UiVert);
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
     for (uint32_t i = 0; i < cp->body_vc; ++i) {
         UiVert *v = &cp->bv[i];
@@ -49,8 +64,16 @@ static void load_gender_pack(CharPack *cp, int female) {
         if (v->y < y0) y0 = v->y; if (v->y > y1) y1 = v->y;
         if (v->z < z0) z0 = v->z; if (v->z > z1) z1 = v->z;
     }
+    float hy0 = 1e9f, hy1 = -1e9f;
+    for (uint32_t i = 0; i < cp->head_vc; ++i) {
+        if (cp->fv[i].y < hy0) hy0 = cp->fv[i].y;
+        if (cp->fv[i].y > hy1) hy1 = cp->fv[i].y;
+    }
     cp->cx = 0.5f * (x0 + x1); cp->cy = 0.5f * (y0 + y1); cp->cz = 0.5f * (z0 + z1);
     cp->sc = (y1 - y0 > 0.001f) ? (1.0f / (y1 - y0)) : 1.0f;
+    cp->hcy = 0.5f * (hy0 + hy1);
+    cp->hsc = (hy1 - hy0 > 0.001f) ? (0.42f / (hy1 - hy0)) : cp->sc;
+    sceKernelDcacheWritebackAll();
 }
 static void load_class_pack(CharPack *cp, int female, int cls) {
     char path[40]; uint32_t meta[2] = { 0u, 0u };
@@ -74,15 +97,17 @@ static void draw_model(const CharPack *cp, int x0, int y0, int x1, int y1, float
     sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexScale(1.0f, 1.0f);
     sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
     sceGumPerspective(34.0f, 480.0f / 272.0f, 0.2f, 25.0f);
-    ScePspFVector3 eye = { ex, ey, dist }, tgt = { ex, ey, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
+    ScePspFVector3 eye = { ex, bust ? 0.0f : ey, dist }, tgt = { ex, ey, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
     sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
-    ScePspFVector3 sc = { cp->sc, cp->sc, cp->sc }, tr = { -cp->cx, -cp->cy, -cp->cz };
+    float use_sc = bust ? cp->hsc : cp->sc;
+    float use_cy = bust ? cp->hcy : cp->cy;
+    ScePspFVector3 sc = { use_sc, use_sc, use_sc }, tr = { -cp->cx, -use_cy, -cp->cz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
     sceGumRotateY(yaw); sceGumScale(&sc); sceGumTranslate(&tr); sceGumUpdateMatrix();
     if (bust) {
-        if (cp->head_vc && cp->bt && cp->bv) { sceGuColor(skin); sceGuTexImage(0, 256, 256, 256, cp->bt); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->head_vc, 0, cp->bv); }
+        if (cp->head_vc && cp->ft && cp->fv) { sceGuColor(skin); sceGuTexImage(0, 256, 256, 256, cp->ft); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->head_vc, 0, cp->fv); }
     } else if (cp->armor_vc && cp->at && cp->av) {
-        if (cp->head_vc && cp->bt && cp->bv) { sceGuColor(skin); sceGuTexImage(0, 256, 256, 256, cp->bt); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->head_vc, 0, cp->bv); }
+        if (cp->head_vc && cp->ft && cp->fv) { sceGuColor(skin); sceGuTexImage(0, 256, 256, 256, cp->ft); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->head_vc, 0, cp->fv); }
         sceGuColor(0xFFFFFFFFu); sceGuTexImage(0, 256, 256, 256, cp->at); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->armor_vc, 0, cp->av);
     } else if (cp->body_vc && cp->bt && cp->bv) {
         sceGuColor(skin); sceGuTexImage(0, 256, 256, 256, cp->bt); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->body_vc, 0, cp->bv);
@@ -248,7 +273,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         sceGuFinish(); sceGuSync(0, 0);
         sceDisplayWaitVblankStart(); sceGuSwapBuffers(); ++g_frame_idx;
     }
-    free(cp.bt); free(cp.at); free(cp.ht); free(cp.bv); free(cp.av); free(cp.hv);
+    free(cp.ft); free(cp.fv); free(cp.bt); free(cp.at); free(cp.ht); free(cp.bv); free(cp.av); free(cp.hv);
     free(pg_prof); free(pg_edit);
     return ok;
 }
