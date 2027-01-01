@@ -1,9 +1,12 @@
 #include "engine_types.h"
 #include <pspkernel.h>
 #include <pspctrl.h>
+#include <pspdebug.h>
+#include <pspdisplay.h>
 
 PSP_MODULE_INFO("despspport", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
+PSP_HEAP_SIZE_KB(-1024);
 
 static volatile int g_active = 1;
 
@@ -28,26 +31,40 @@ int main(void) {
     sceCtrlSetSamplingCycle(0);
     sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
 
-    Actor player;
-    world_reset_actor(&player);
-
-    AnimRig rig;
-    rig_init_default(&rig);
-    rig_load_des_anim(&rig, "assets/anim.bin", 0u);
-
-    renderer_init();
-
-    const float fixed_dt = 1.0f / 60.0f;
+    pspDebugScreenInit();
     SceCtrlData pad;
     while (g_active) {
         sceCtrlReadBufferPositive(&pad, 1);
-        world_tick(&player, fixed_dt, pad.Buttons, pad.Lx, pad.Ly);
-        rig_evaluate(&rig, fixed_dt, player.state);
-        renderer_draw_frame(&player, &rig);
+        pspDebugScreenSetXY(20, 13);
+        pspDebugScreenPrintf("DEMON'S SOULS");
+        pspDebugScreenSetXY(16, 17);
+        pspDebugScreenPrintf("PRESS START BUTTON");
+        if (pad.Buttons & (PSP_CTRL_START | PSP_CTRL_CROSS)) {
+            break;
+        }
+        sceDisplayWaitVblankStart();
     }
 
-    renderer_shutdown();
-    rig_free(&rig);
+    if (g_active) {
+        Actor player;
+        world_reset_actor(&player);
+
+        AnimRig rig;
+        rig_init_default(&rig);
+        rig_load_des_anim(&rig, "assets/anim.bin", 0u);
+
+        renderer_init();
+        const float fixed_dt = 1.0f / 60.0f;
+        while (g_active) {
+            sceCtrlReadBufferPositive(&pad, 1);
+            world_tick(&player, fixed_dt, pad.Buttons, pad.Lx, pad.Ly);
+            rig_evaluate(&rig, fixed_dt, player.state);
+            renderer_draw_frame(&player, &rig);
+        }
+        renderer_shutdown();
+        rig_free(&rig);
+    }
+
     sceKernelExitGame();
     return 0;
 }
