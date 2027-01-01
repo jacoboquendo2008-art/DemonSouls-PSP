@@ -238,6 +238,35 @@ static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t ci
         off += cnt;
     }
 }
+static void wp_draw_bone_part(const AnimBank *ab, uint32_t cid, float anim_t, uint32_t bi,
+                              float px, float py, float pz, float yaw,
+                              const void *tex, const void *verts, uint32_t vc, uint32_t voff) {
+    if (!vc || !tex || !verts) return;
+    ScePspFVector3 tr = { px, py, pz };
+    sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
+    sceGumTranslate(&tr); sceGumRotateY(yaw);
+    if (ab && ab->samples && cid < ab->nclips && bi < ab->clips[cid].bones && ab->clips[cid].count) {
+        const AnimClip *c = &ab->clips[cid];
+        float dur = (c->dur > 0.01f) ? c->dur : 1.0f;
+        float ft = (fmodf(anim_t, dur) / dur) * (float)c->count;
+        uint32_t f0 = (uint32_t)ft; if (f0 >= c->count) f0 = c->count - 1u;
+        uint32_t f1 = (f0 + 1u) % c->count;
+        float a = ft - (float)f0;
+        const float *m0 = &ab->samples[((c->first + f0) * c->bones + bi) * 12u];
+        const float *m1 = &ab->samples[((c->first + f1) * c->bones + bi) * 12u];
+        ScePspFMatrix4 hm;
+        hm.x.x = m0[0] + (m1[0] - m0[0]) * a; hm.y.x = m0[1] + (m1[1] - m0[1]) * a; hm.z.x = m0[2]  + (m1[2]  - m0[2])  * a; hm.w.x = m0[3]  + (m1[3]  - m0[3])  * a;
+        hm.x.y = m0[4] + (m1[4] - m0[4]) * a; hm.y.y = m0[5] + (m1[5] - m0[5]) * a; hm.z.y = m0[6]  + (m1[6]  - m0[6])  * a; hm.w.y = m0[7]  + (m1[7]  - m0[7])  * a;
+        hm.x.z = m0[8] + (m1[8] - m0[8]) * a; hm.y.z = m0[9] + (m1[9] - m0[9]) * a; hm.z.z = m0[10] + (m1[10] - m0[10]) * a; hm.w.z = m0[11] + (m1[11] - m0[11]) * a;
+        hm.x.w = 0.0f; hm.y.w = 0.0f; hm.z.w = 0.0f; hm.w.w = 1.0f;
+        sceGumMultMatrix(&hm);
+    }
+    sceGumUpdateMatrix();
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexImage(0, 128, 128, 128, tex);
+    sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)vc, 0, (const uint8_t *)verts + voff * 24u);
+}
+
 static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, float px, float py, float pz, float yaw, float anim_t, float move_amt) {
     float roy = 0.0f, rpitch = 0.0f, rroll = 0.0f;
     anim_sample_root(ab, cid, anim_t, &roy, &rpitch, &rroll);
