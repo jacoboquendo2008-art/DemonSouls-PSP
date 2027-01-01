@@ -245,31 +245,42 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
     float bob = fabsf(sinf(anim_t * 8.5f)) * 0.055f * move_amt;
     float sway = sinf(anim_t * 4.25f) * 0.045f * move_amt;
     float lean = -0.09f * move_amt + rpitch;
-    if (cid == 2u) {
-        float dur = (ab && ab->nclips > 2u && ab->clips[2].dur > 0.01f) ? ab->clips[2].dur : 0.567f;
-        float u = fmodf(anim_t, dur) / dur;
-        float ph = u * 6.2831853f;
-        float tuck = sinf(u * 3.14159265f);
-        ScePspFVector3 tr_base = { px, py - 0.24f * tuck, pz };
-        ScePspFVector3 piv_up  = { 0.0f,  0.62f, 0.0f };
-        ScePspFVector3 piv_dn  = { 0.0f, -0.62f, 0.0f };
-        sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
-        sceGumTranslate(&tr_base); sceGumRotateY(yaw); sceGumTranslate(&piv_up); sceGumRotateX(-ph); sceGumTranslate(&piv_dn); sceGumUpdateMatrix();
-        if (wp->head_vc && wp->ft && wp->fv) {
-            sceGuTexImage(0, 256, 256, 256, wp->ft);
-            sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->head_vc, 0, wp->fv);
-        }
-        if (wp->hair_vc && wp->ht && wp->hv) {
-            sceGuEnable(GU_ALPHA_TEST); sceGuAlphaFunc(GU_GREATER, 0x40, 0xFF);
-            sceGuTexImage(0, 256, 256, 256, wp->ht);
-            sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->hair_vc, 0, wp->hv);
-            sceGuDisable(GU_ALPHA_TEST);
-        }
+    uint32_t head_bi = 25u;
+    ScePspFVector3 tr_h = { px, py, pz };
+    sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
+    sceGumTranslate(&tr_h); sceGumRotateY(yaw);
+    if (ab && ab->samples && cid < ab->nclips && head_bi < ab->clips[cid].bones && ab->clips[cid].count) {
+        const AnimClip *hc = &ab->clips[cid];
+        float hdur = (hc->dur > 0.01f) ? hc->dur : 1.0f;
+        float hft = (fmodf(anim_t, hdur) / hdur) * (float)hc->count;
+        uint32_t hf0 = (uint32_t)hft;
+        if (hf0 >= hc->count) hf0 = hc->count - 1u;
+        uint32_t hf1 = (hf0 + 1u) % hc->count;
+        float ha = hft - (float)hf0;
+        const float *a = &ab->samples[((hc->first + hf0) * hc->bones + head_bi) * 12u];
+        const float *b = &ab->samples[((hc->first + hf1) * hc->bones + head_bi) * 12u];
+        ScePspFMatrix4 hm;
+        hm.x.x = a[0] + (b[0] - a[0]) * ha; hm.y.x = a[1] + (b[1] - a[1]) * ha; hm.z.x = a[2]  + (b[2]  - a[2])  * ha; hm.w.x = a[3]  + (b[3]  - a[3])  * ha;
+        hm.x.y = a[4] + (b[4] - a[4]) * ha; hm.y.y = a[5] + (b[5] - a[5]) * ha; hm.z.y = a[6]  + (b[6]  - a[6])  * ha; hm.w.y = a[7]  + (b[7]  - a[7])  * ha;
+        hm.x.z = a[8] + (b[8] - a[8]) * ha; hm.y.z = a[9] + (b[9] - a[9]) * ha; hm.z.z = a[10] + (b[10] - a[10]) * ha; hm.w.z = a[11] + (b[11] - a[11]) * ha;
+        hm.x.w = 0.0f; hm.y.w = 0.0f; hm.z.w = 0.0f; hm.w.w = 1.0f;
+        sceGumMultMatrix(&hm);
+    }
+    sceGumUpdateMatrix();
+    if (wp->head_vc && wp->ft && wp->fv) {
+        sceGuTexImage(0, 256, 256, 256, wp->ft);
+        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->head_vc, 0, wp->fv);
+    }
+    if (wp->hair_vc && wp->ht && wp->hv) {
+        sceGuEnable(GU_ALPHA_TEST); sceGuAlphaFunc(GU_GREATER, 0x40, 0xFF);
+        sceGuTexImage(0, 256, 256, 256, wp->ht);
+        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->hair_vc, 0, wp->hv);
+        sceGuDisable(GU_ALPHA_TEST);
     }
     ScePspFVector3 tr = { px, py + breath + bob + roy, pz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
     sceGumTranslate(&tr); sceGumRotateY(yaw + sway); sceGumRotateX(lean); sceGumRotateZ(rroll); sceGumUpdateMatrix();
-    if (cid != 2u && wp->head_vc && wp->ft && wp->fv) {
+    if (0 && wp->head_vc && wp->ft && wp->fv) {
         sceGuTexImage(0, 256, 256, 256, wp->ft);
         sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->head_vc, 0, wp->fv);
     }
@@ -279,7 +290,7 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
         sceGuTexImage(0, 256, 256, 256, wp->at);
         sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->armor_vc, 0, wp->av);
     }
-    if (cid != 2u && wp->hair_vc && wp->ht && wp->hv) {
+    if (0 && wp->hair_vc && wp->ht && wp->hv) {
         sceGuEnable(GU_ALPHA_TEST); sceGuAlphaFunc(GU_GREATER, 0x40, 0xFF);
         sceGuTexImage(0, 256, 256, 256, wp->ht);
         sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->hair_vc, 0, wp->hv);
