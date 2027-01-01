@@ -1,20 +1,28 @@
-name: Build PSP EBOOT
+name: Build despspport
 
 on:
   push:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: pspdev/pspdev
+    container:
+      image: pspdev/pspdev:latest
     steps:
-      - name: Check out code
+      - name: Checkout clean source
         uses: actions/checkout@v4
-      - name: Build EBOOT.PBP
-        run: make
-      - name: Upload EBOOT.PBP
+
+      - name: Clean and build EBOOT.PBP
+        run: |
+          rm -f EBOOT.PBP PARAM.SFO *.prx *.elf src/*.o
+          make clean && make
+          ls -lh EBOOT.PBP
+
+      - name: Upload despspport EBOOT.PBP
         uses: actions/upload-artifact@v4
         with:
-          name: ds2poc-eboot
+          name: despspport-eboot
           path: EBOOT.PBP
+          if-no-files-found: error
