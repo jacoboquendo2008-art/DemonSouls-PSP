@@ -23,6 +23,8 @@ typedef struct {
     SkinVert *rest;
     MapVert *posed;
 } SkinnedArmor;
+static void skin_load(SkinnedArmor *sa, char g, int ci);
+static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t cid, float t);
 typedef struct {
     uint32_t head_vc, armor_vc, hair_vc;
     uint8_t *ft, *at, *ht;
