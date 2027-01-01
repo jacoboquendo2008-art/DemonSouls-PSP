@@ -77,6 +77,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     static const uint32_t kOffs[8] = { 0x03u, 0x07u, 0x0Bu, 0x0Fu, 0x13u, 0x17u, 0x1Bu, 0x1Fu };
     static const char *kStats[8] = { "Vitality", "Intelligence", "Endurance", "Strength", "Dexterity", "Magic", "Faith", "Luck" };
     static const char *kClasses[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
+    uint8_t *bg = load_rgba_512("assets/create_profile_bg.rgba");
     HeadMesh hp; int has = (load_head(&hp, "assets/head_preview.bin") == 0);
     int row = 1, gender = 1, cls = 9, ok = 0; float yaw = 3.14159265f;
     while (g_active) {
@@ -96,7 +97,12 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         sceGuClearColor(0xFF0E0A0Au); sceGuClearDepth(0);
         sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
         float ry[3] = { 62.0f, 82.0f, 214.0f };
-        fill_rect(0.0f, 0.0f, 480.0f, 34.0f, 0xFF283242u);
+        if (bg) {
+            g_quad[0] = (UiVert){ 0.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f };
+            g_quad[1] = (UiVert){ 480.0f, 272.0f, 0xFFFFFFFFu, 480.0f, 272.0f, 0.0f };
+            sceGuTexImage(0, 512, 512, 512, bg);
+            sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
+        }
         fill_rect(22.0f, ry[row], 124.0f, 16.0f, 0xB82218C8u);
         if (has) draw_head(&hp, 152, 92, 294, 238, -0.06f, yaw, 0xFFFFFFFFu);
         sceGuFinish(); sceGuSync(0, 0);
@@ -125,5 +131,5 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         pspDebugScreenSetXY(3, 32);  pspDebugScreenPrintf("D-Pad: Select Item  X: Select  O: Back  Analog: Rotate");
         sceDisplayWaitVblankStart(); sceGuSwapBuffers(); ++g_frame_idx;
     }
-    free_head(&hp); return ok;
+    free(bg); free_head(&hp); return ok;
 }
