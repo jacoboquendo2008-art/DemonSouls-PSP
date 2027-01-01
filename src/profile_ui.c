@@ -161,7 +161,7 @@ static void draw_model(const CharPack *cp, int x0, int y0, int x1, int y1, float
     ScePspFVector3 eye = { ex, cam_y, dist }, tgt = { ex, cam_y, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
     sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
     float use_sc = bust ? cp->hsc : cp->sc;
-    float use_cy = bust ? (cp->hcy + 0.055f) : cp->cy;
+    float use_cy = bust ? (cp->hcy - 0.055f) : cp->cy;
     ScePspFVector3 sc = { use_sc, use_sc, use_sc }, tr = { -cp->cx, -use_cy, -cp->cz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
     sceGumRotateY(yaw); sceGumScale(&sc); sceGumTranslate(&tr); sceGumUpdateMatrix();
@@ -319,9 +319,9 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         }
         if (mode == 0) {
             draw_model(&cp, 292, 60, 431, 238, -0.45f, 0.0f, 4.3f, yaw, 0xFFB8B8B8u, 0xFF909090u, 0);
-            draw_model(&cp, 148, 105, 286, 238, 0.0f, 0.0f, 1.85f, yaw, skin, hair, 1);
+            draw_model(&cp, 148, 78, 286, 238, 0.0f, 0.0f, 1.85f, yaw, skin, hair, 1);
         } else {
-            draw_model(&cp, 292, 56, 464, 236, -0.58f, 0.0f, 1.85f, yaw, skin, hair, 1);
+            draw_model(&cp, 292, 36, 464, 236, -0.58f, 0.0f, 1.85f, yaw, skin, hair, 1);
         }
         char buf[64];
         if (mode == 0) {
