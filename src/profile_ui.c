@@ -51,9 +51,9 @@ static void load_gender_pack(CharPack *cp, int female) {
     cp->cx = 0.5f * (x0 + x1); cp->cy = 0.5f * (y0 + y1); cp->cz = 0.5f * (z0 + z1);
     cp->sc = (y1 - y0 > 0.001f) ? (1.0f / (y1 - y0)) : 1.0f;
 }
-static void load_hair_pack(CharPack *cp, int idx) {
+static void load_hair_pack(CharPack *cp, int female, int idx) {
     char path[40]; uint32_t meta[2] = { 0u, 0u };
-    snprintf(path, sizeof(path), "assets/hair_f%d.ppak", idx);
+    snprintf(path, sizeof(path), "assets/hair_%c%d.ppak", female ? 'f' : 'm', idx);
     (void)read_ppak(path, meta, &cp->ht, &cp->hv, &cp->hair_vc);
 }
 static uint32_t pack_rgb(int r, int g, int b) {
@@ -94,7 +94,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     int mode = 0, row = 0, name_idx = 0, gender = 1, cls = 1, hair_idx = 1, edit_row = 0, ok = 0;
     int tune[6] = { 215, 195, 180, 90, 75, 65 };
     float yaw = 0.0f;
-    load_gender_pack(&cp, gender); load_hair_pack(&cp, hair_idx);
+    load_gender_pack(&cp, gender); load_hair_pack(&cp, gender, hair_idx); load_hair_pack(&cp, gender, hair_idx);
     while (g_active) {
         sceCtrlReadBufferPositive(pad, 1);
         uint32_t pr = pad->Buttons & ~(*prev); *prev = pad->Buttons;
@@ -105,7 +105,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             if (pr & PSP_CTRL_DOWN) row = (row + 1) % 5;
             if (row == 0 && (pr & PSP_CTRL_LEFT)) name_idx = (name_idx + 5) % 6;
             if (row == 0 && (pr & PSP_CTRL_RIGHT)) name_idx = (name_idx + 1) % 6;
-            if (row == 1 && (pr & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT))) { gender = !gender; load_gender_pack(&cp, gender); }
+            if (row == 1 && (pr & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT))) { gender = !gender; load_gender_pack(&cp, gender); load_hair_pack(&cp, gender, hair_idx); }
             if (row == 2 && (pr & PSP_CTRL_LEFT)) cls = (cls + 9) % 10;
             if (row == 2 && (pr & PSP_CTRL_RIGHT)) cls = (cls + 1) % 10;
             if (pr & PSP_CTRL_CIRCLE) { ok = 0; break; }
@@ -114,8 +114,8 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             if (pr & PSP_CTRL_UP) edit_row = (edit_row + 6) % 7;
             if (pr & PSP_CTRL_DOWN) edit_row = (edit_row + 1) % 7;
             if (edit_row == 0) {
-                if (pr & PSP_CTRL_LEFT) { hair_idx = (hair_idx == 1) ? 7 : hair_idx - 1; load_hair_pack(&cp, hair_idx); }
-                if (pr & PSP_CTRL_RIGHT) { hair_idx = (hair_idx % 7) + 1; load_hair_pack(&cp, hair_idx); }
+                if (pr & PSP_CTRL_LEFT) { hair_idx = (hair_idx == 1) ? 7 : hair_idx - 1; load_hair_pack(&cp, gender, hair_idx); }
+                if (pr & PSP_CTRL_RIGHT) { hair_idx = (hair_idx % 7) + 1; load_hair_pack(&cp, gender, hair_idx); }
             } else {
                 int ti = edit_row - 1;
                 if ((pad->Buttons & PSP_CTRL_LEFT) && tune[ti] > 0) tune[ti] -= 2;
