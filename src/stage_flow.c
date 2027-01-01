@@ -293,58 +293,53 @@ void play_opening_cutscene(void) {
     sceGuFinish(); sceGuSync(0, 0);
     free(fbufs[0]); free(fbufs[1]); fclose(fp);
 }
-static MapVert __attribute__((aligned(16))) g_hud_q[48];
-static uint8_t *hud_load_atlas(const char *path) {
+typedef struct { float dx, dy, dw, dh, u0, v0, u1, v1; uint32_t page; } HudWidget;
+typedef struct { uint32_t count; HudWidget *items; uint8_t *atlas; } HudPack;
+static MapVert __attribute__((aligned(16))) g_hud_q[256];
+static HudPack *hud_load_atlas(const char *path) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return NULL;
-    uint32_t h[4]; PpakEnt e;
-    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 1u || fread(&e, sizeof(PpakEnt), 1, fp) != 1) { fclose(fp); return NULL; }
-    uint8_t *buf = (uint8_t *)memalign(16, e.sz);
-    fseek(fp, (long)e.off, SEEK_SET);
-    if (!buf || fread(buf, 1, e.sz, fp) != e.sz) { free(buf); fclose(fp); return NULL; }
+    uint32_t h[4]; PpakEnt e[2];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 2u || fread(e, sizeof(PpakEnt), 2, fp) != 2) { fclose(fp); return NULL; }
+    HudPack *hp = (HudPack *)calloc(1, sizeof(HudPack));
+    uint32_t cnt = e[0].sz / (uint32_t)sizeof(HudWidget);
+    HudWidget *items = cnt ? (HudWidget *)memalign(16, e[0].sz) : NULL;
+    uint8_t *atlas = (uint8_t *)memalign(16, e[1].sz);
+    int ok = hp && atlas && (!cnt || items);
+    if (ok && cnt) { fseek(fp, (long)e[0].off, SEEK_SET); ok = fread(items, 1, e[0].sz, fp) == e[0].sz; }
+    if (ok) { fseek(fp, (long)e[1].off, SEEK_SET); ok = fread(atlas, 1, e[1].sz, fp) == e[1].sz; }
     fclose(fp);
-    return buf;
+    if (!ok) { free(items); free(atlas); free(hp); return NULL; }
+    hp->count = cnt; hp->items = items; hp->atlas = atlas;
+    return hp;
 }
 static void hud_push(int *n, float u0, float v0, float u1, float v1, uint32_t col, float x, float y, float w, float h) {
-    if (*n + 2 > 48 || w <= 0.0f || h <= 0.0f) return;
+    if (*n + 2 > 256 || w <= 0.0f || h <= 0.0f) return;
     g_hud_q[(*n)++] = (MapVert){ u0, v0, col, x, y, 0.0f };
     g_hud_q[(*n)++] = (MapVert){ u1, v1, col, x + w, y + h, 0.0f };
 }
-static void hud_draw(const uint8_t *atlas, const char *cls_name) {
+static void hud_draw(const HudPack *hp, const char *cls_name) {
     (void)cls_name;
-    if (!atlas) return;
+    if (!hp || !hp->atlas) return;
     int n = 0;
+    for (uint32_t i = 0; i < hp->count; ++i) {
+        const HudWidget *w = &hp->items[i];
+        hud_push(&n, w->u0, w->v0, w->u1, w->v1, 0xFFFFFFFFu, w->dx, w->dy, w->dw, w->dh);
+    }
     float hp_f = (g_player.max_hp > 0) ? ((float)g_player.hp / (float)g_player.max_hp) : 1.0f;
     float mp_f = (g_player.max_mp > 0) ? ((float)g_player.mp / (float)g_player.max_mp) : 1.0f;
     float st_f = (g_player.max_st > 0) ? ((float)g_player.st / (float)g_player.max_st) : 1.0f;
     if (hp_f < 0.0f) hp_f = 0.0f; if (hp_f > 1.0f) hp_f = 1.0f;
     if (mp_f < 0.0f) mp_f = 0.0f; if (mp_f > 1.0f) mp_f = 1.0f;
     if (st_f < 0.0f) st_f = 0.0f; if (st_f > 1.0f) st_f = 1.0f;
-    /* Top-left tendency crest beside thin HP / MP / Stamina bars */
-    hud_push(&n, 60.0f, 30.0f, 88.0f, 58.0f, 0xF0E8E2D4u, 10.0f, 10.0f, 26.0f, 26.0f);
-    float bx = 38.0f, hp_w = 126.0f, mp_w = 96.0f, st_w = 104.0f;
-    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD81E1A18u, bx, 12.0f, hp_w, 5.5f);
-    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF3A348Eu, bx + 1.0f, 13.0f, (hp_w - 2.0f) * hp_f, 3.5f);
-    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xCC9C968Cu, bx, 11.5f, hp_w, 1.0f);
-    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD81E1A18u, bx, 20.0f, mp_w, 4.5f);
-    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF8C6244u, bx + 1.0f, 21.0f, (mp_w - 2.0f) * mp_f, 2.5f);
-    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xCC9C968Cu, bx, 19.5f, mp_w, 1.0f);
-    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD81E1A18u, bx, 27.0f, st_w, 5.0f);
-    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF4A784Eu, bx + 1.0f, 28.0f, (st_w - 2.0f) * st_f, 3.0f);
-    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xCC9C968Cu, bx, 26.5f, st_w, 1.0f);
-    /* Bottom-left tall vertical D-pad equipment cross */
-    hud_push(&n, 2.0f, 30.0f, 24.0f, 64.0f, 0xD8FFFFFFu, 38.0f, 174.0f, 20.0f, 30.0f);
-    hud_push(&n, 2.0f, 30.0f, 24.0f, 64.0f, 0xD8FFFFFFu, 14.0f, 200.0f, 20.0f, 32.0f);
-    hud_push(&n, 2.0f, 30.0f, 24.0f, 64.0f, 0xD8FFFFFFu, 62.0f, 200.0f, 20.0f, 32.0f);
-    hud_push(&n, 2.0f, 30.0f, 24.0f, 64.0f, 0xD8FFFFFFu, 38.0f, 226.0f, 20.0f, 32.0f);
-    /* Bottom-right soul counter strip + white eye glyph */
-    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD81A1816u, 382.0f, 246.0f, 84.0f, 15.0f);
-    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xCC9C968Cu, 382.0f, 245.5f, 84.0f, 1.0f);
-    hud_push(&n, 94.0f, 30.0f, 108.0f, 44.0f, 0xF0F0ECE4u, 386.0f, 247.5f, 12.0f, 12.0f);
+    hud_push(&n, 501.0f, 501.0f, 507.0f, 507.0f, 0xFF3A348Eu, 39.0f, 13.0f, 124.0f * hp_f, 3.5f);
+    hud_push(&n, 501.0f, 501.0f, 507.0f, 507.0f, 0xFF8C6244u, 39.0f, 21.0f,  94.0f * mp_f, 2.5f);
+    hud_push(&n, 501.0f, 501.0f, 507.0f, 507.0f, 0xFF4A784Eu, 39.0f, 28.0f, 102.0f * st_f, 3.0f);
+    if (!n) return;
     sceKernelDcacheWritebackAll();
     sceGuEnable(GU_TEXTURE_2D);
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-    sceGuTexImage(0, 256, 256, 256, atlas);
+    sceGuTexImage(0, 512, 512, 512, hp->atlas);
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, n, 0, g_hud_q);
     dsfont_draw(454.0f, 249.0f, 0.30f, 0xFFE6DCC8u, "0");
 }
@@ -371,7 +366,7 @@ static int run_map_block(const char *path) {
     int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
     float move_spd = 0.28f + (float)g_player.stats[4] * 0.008f;
     AnimBank ab; anim_load(&ab, "assets/c0000_anim.ppak");
-    uint8_t *hud_atlas = hud_load_atlas("assets/hud_ui.ppak");
+    HudPack *hud_atlas = hud_load_atlas("assets/hud_ui.ppak");
     WorldPlayer wp; wp_load(&wp);
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
     float px = verts[0].x, py = verts[0].y, pz = verts[0].z;
@@ -485,7 +480,7 @@ static int run_map_block(const char *path) {
         sceGuFinish(); sceGuSync(0, 0);
         sceDisplayWaitVblankStart(); sceGuSwapBuffers();
     }
-    free(hud_atlas); free(bounds); free(ab.samples); wp_free(&wp); free(texs); free(batches); free(verts);
+    if (hud_atlas) { free(hud_atlas->items); free(hud_atlas->atlas); free(hud_atlas); } free(bounds); free(ab.samples); wp_free(&wp); free(texs); free(batches); free(verts);
     return next_blk;
 }
 void run_tutorial_map(void) {
