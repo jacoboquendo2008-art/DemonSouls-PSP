@@ -250,11 +250,11 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
         float u = fmodf(anim_t, dur) / dur;
         float ph = u * 6.2831853f;
         float tuck = sinf(u * 3.14159265f);
-        ScePspFVector3 tr_base = { px, py - 0.22f * tuck, pz };
-        ScePspFVector3 piv_up  = { 0.0f,  0.68f, 0.0f };
-        ScePspFVector3 piv_dn  = { 0.0f, -0.68f, 0.0f };
+        ScePspFVector3 tr_base = { px, py - 0.24f * tuck, pz };
+        ScePspFVector3 piv_up  = { 0.0f,  0.62f, 0.0f };
+        ScePspFVector3 piv_dn  = { 0.0f, -0.62f, 0.0f };
         sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
-        sceGumTranslate(&tr_base); sceGumRotateY(yaw); sceGumTranslate(&piv_up); sceGumRotateX(ph); sceGumTranslate(&piv_dn); sceGumUpdateMatrix();
+        sceGumTranslate(&tr_base); sceGumRotateY(yaw); sceGumTranslate(&piv_up); sceGumRotateX(-ph); sceGumTranslate(&piv_dn); sceGumUpdateMatrix();
         if (wp->head_vc && wp->ft && wp->fv) {
             sceGuTexImage(0, 256, 256, 256, wp->ft);
             sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->head_vc, 0, wp->fv);
