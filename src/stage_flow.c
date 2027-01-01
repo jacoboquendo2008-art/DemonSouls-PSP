@@ -16,6 +16,13 @@ typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
 typedef struct { float cx, cz, rad; } BatchBound;
 typedef struct { uint32_t first, count, bones; float dur; } AnimClip;
 typedef struct { uint32_t nclips; AnimClip clips[5]; float *samples; } AnimBank;
+typedef struct { float u, v; uint32_t col; float x, y, z; uint32_t bidx; float bw; } SkinVert;
+typedef struct {
+    uint32_t part_vc[3], total_vc;
+    uint8_t *ptex[3];
+    SkinVert *rest;
+    MapVert *posed;
+} SkinnedArmor;
 typedef struct {
     uint32_t head_vc, armor_vc, hair_vc;
     uint8_t *ft, *at, *ht;
@@ -154,13 +161,6 @@ static int wp_snap_ground(const MapVert *verts, uint32_t total_vc, float px, flo
     if (found) *out_y = best_y;
     return found;
 }
-typedef struct { float u, v; uint32_t col; float x, y, z; uint32_t bidx; float bw; } SkinVert;
-typedef struct {
-    uint32_t part_vc[3], total_vc;
-    uint8_t *ptex[3];
-    SkinVert *rest;
-    MapVert *posed;
-} SkinnedArmor;
 static void q_rot(const float *q, float x, float y, float z, float *ox, float *oy, float *oz) {
     float qx = q[0], qy = q[1], qz = q[2], qw = q[3];
     float tx = 2.0f * (qy * z - qz * y);
