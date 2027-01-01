@@ -293,6 +293,7 @@ static void hud_push(int *n, float u0, float v0, float u1, float v1, uint32_t co
     g_hud_q[(*n)++] = (MapVert){ u1, v1, col, x + w, y + h, 0.0f };
 }
 static void hud_draw(const uint8_t *atlas, const char *cls_name) {
+    (void)cls_name;
     if (!atlas) return;
     int n = 0;
     float hp_f = (g_player.max_hp > 0) ? ((float)g_player.hp / (float)g_player.max_hp) : 1.0f;
@@ -301,36 +302,33 @@ static void hud_draw(const uint8_t *atlas, const char *cls_name) {
     if (hp_f < 0.0f) hp_f = 0.0f; if (hp_f > 1.0f) hp_f = 1.0f;
     if (mp_f < 0.0f) mp_f = 0.0f; if (mp_f > 1.0f) mp_f = 1.0f;
     if (st_f < 0.0f) st_f = 0.0f; if (st_f > 1.0f) st_f = 1.0f;
-    float hp_w = 132.0f, mp_w = 104.0f, st_w = 114.0f;
-    /* Top-left HP / MP / Stamina troughs + live fills + Menu13 rules */
-    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD024201Eu, 14.0f, 10.0f, hp_w, 8.0f);
-    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF2828A8u, 15.0f, 11.0f, (hp_w - 2.0f) * hp_f, 6.0f);
-    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xFFAAAAAAu, 14.0f, 10.0f, hp_w, 1.5f);
-    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD024201Eu, 14.0f, 21.0f, mp_w, 6.0f);
-    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFFB85826u, 15.0f, 22.0f, (mp_w - 2.0f) * mp_f, 4.0f);
-    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD024201Eu, 14.0f, 30.0f, st_w, 7.0f);
-    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF347C2Eu, 15.0f, 31.0f, (st_w - 2.0f) * st_f, 5.0f);
-    /* Bottom-left quick-slot D-pad diamond (Up / Left / Right / Down) */
-    hud_push(&n, 2.0f, 30.0f, 30.0f, 58.0f, 0xE8FFFFFFu, 28.0f, 198.0f, 22.0f, 24.0f);
-    hud_push(&n, 2.0f, 30.0f, 30.0f, 58.0f, 0xE8FFFFFFu, 10.0f, 218.0f, 22.0f, 26.0f);
-    hud_push(&n, 2.0f, 30.0f, 30.0f, 58.0f, 0xE8FFFFFFu, 46.0f, 218.0f, 22.0f, 26.0f);
-    hud_push(&n, 2.0f, 30.0f, 30.0f, 58.0f, 0xE8FFFFFFu, 28.0f, 238.0f, 22.0f, 26.0f);
-    /* Bottom-right soul counter plate */
-    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xE026221Eu, 396.0f, 244.0f, 72.0f, 18.0f);
-    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xFFBBBBBBu, 396.0f, 244.0f, 72.0f, 1.5f);
+    /* Top-left tendency crest beside thin HP / MP / Stamina bars */
+    hud_push(&n, 60.0f, 30.0f, 88.0f, 58.0f, 0xF0E8E2D4u, 10.0f, 10.0f, 26.0f, 26.0f);
+    float bx = 38.0f, hp_w = 126.0f, mp_w = 96.0f, st_w = 104.0f;
+    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD81E1A18u, bx, 12.0f, hp_w, 5.5f);
+    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF3A348Eu, bx + 1.0f, 13.0f, (hp_w - 2.0f) * hp_f, 3.5f);
+    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xCC9C968Cu, bx, 11.5f, hp_w, 1.0f);
+    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD81E1A18u, bx, 20.0f, mp_w, 4.5f);
+    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF8C6244u, bx + 1.0f, 21.0f, (mp_w - 2.0f) * mp_f, 2.5f);
+    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xCC9C968Cu, bx, 19.5f, mp_w, 1.0f);
+    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD81E1A18u, bx, 27.0f, st_w, 5.0f);
+    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF4A784Eu, bx + 1.0f, 28.0f, (st_w - 2.0f) * st_f, 3.0f);
+    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xCC9C968Cu, bx, 26.5f, st_w, 1.0f);
+    /* Bottom-left tall vertical D-pad equipment cross */
+    hud_push(&n, 2.0f, 30.0f, 24.0f, 64.0f, 0xD8FFFFFFu, 38.0f, 174.0f, 20.0f, 30.0f);
+    hud_push(&n, 2.0f, 30.0f, 24.0f, 64.0f, 0xD8FFFFFFu, 14.0f, 200.0f, 20.0f, 32.0f);
+    hud_push(&n, 2.0f, 30.0f, 24.0f, 64.0f, 0xD8FFFFFFu, 62.0f, 200.0f, 20.0f, 32.0f);
+    hud_push(&n, 2.0f, 30.0f, 24.0f, 64.0f, 0xD8FFFFFFu, 38.0f, 226.0f, 20.0f, 32.0f);
+    /* Bottom-right soul counter strip + white eye glyph */
+    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD81A1816u, 382.0f, 246.0f, 84.0f, 15.0f);
+    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xCC9C968Cu, 382.0f, 245.5f, 84.0f, 1.0f);
+    hud_push(&n, 94.0f, 30.0f, 108.0f, 44.0f, 0xF0F0ECE4u, 386.0f, 247.5f, 12.0f, 12.0f);
     sceKernelDcacheWritebackAll();
     sceGuEnable(GU_TEXTURE_2D);
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
     sceGuTexImage(0, 256, 256, 256, atlas);
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, n, 0, g_hud_q);
-    char buf[64];
-    snprintf(buf, sizeof(buf), "%s  SL %d", cls_name, g_player.soul_level);
-    dsfont_draw(14.0f, 40.0f, 0.28f, 0xFFD8CCB4u, buf);
-    snprintf(buf, sizeof(buf), "L:%ld", (long)g_player.wep_l);
-    dsfont_draw(74.0f, 224.0f, 0.28f, 0xFFC8B89Eu, buf);
-    snprintf(buf, sizeof(buf), "R:%ld", (long)g_player.wep_r);
-    dsfont_draw(74.0f, 238.0f, 0.28f, 0xFFE6DCC8u, buf);
-    dsfont_draw(454.0f, 248.0f, 0.34f, 0xFFE6DCC8u, "0");
+    dsfont_draw(454.0f, 249.0f, 0.30f, 0xFFE6DCC8u, "0");
 }
 static int run_map_block(const char *path) {
     FILE *fp = fopen(path, "rb");
