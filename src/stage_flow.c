@@ -195,25 +195,7 @@ static void skin_load(SkinnedArmor *sa, char g, int ci) {
 }
 static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t cid, float t) {
     if (!sa->total_vc || !sa->posed) return;
-    if (ab && ab->samples && cid < ab->nclips) {
-        const AnimClip *c = &ab->clips[cid];
-        if (c->count && c->bones) {
-            float dur = (c->dur > 0.01f) ? c->dur : 1.0f;
-            uint32_t fi = (uint32_t)((fmodf(t, dur) / dur) * (float)c->count);
-            if (fi >= c->count) fi = c->count - 1u;
-            const float *fr = &ab->samples[(c->first + fi) * c->bones * 12u];
-            for (uint32_t i = 0; i < sa->total_vc; ++i) {
-                const SkinVert *rv = &sa->rest[i];
-                uint32_t bi = (rv->bidx < c->bones) ? rv->bidx : 0u;
-                const float *m = &fr[bi * 12u];
-                float x = rv->x, y = rv->y, z = rv->z;
-                sa->posed[i].x = m[0] * x + m[1] * y + m[2] * z + m[3];
-                sa->posed[i].y = m[4] * x + m[5] * y + m[6] * z + m[7];
-                sa->posed[i].z = m[8] * x + m[9] * y + m[10] * z + m[11];
-            }
-            sceKernelDcacheWritebackAll();
-        }
-    }
+    (void)ab; (void)cid; (void)t;
     uint32_t off = 0u;
     for (int k = 0; k < 3; ++k) {
         uint32_t cnt = sa->part_vc[k];
