@@ -8,10 +8,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 typedef struct { float u, v; uint32_t col; float x, y, z; } UiVert;
-typedef struct { uint32_t fvc, hvc, head_vc; uint8_t *ft, *ht; UiVert *fv, *hv; float cx, cy, cz, sc; } HeadMesh;
-
+typedef struct { uint32_t off, sz; } PpakEntry;
+typedef struct { uint32_t head_vc, body_vc, hair_vc; uint8_t *bt, *ht; UiVert *bv, *hv; float cx, cy, cz, sc; } CharPack;
 extern unsigned int g_title_list[65536];
 extern UiVert g_quad[2];
 extern volatile int g_active;
@@ -19,48 +18,51 @@ extern uint32_t g_frame_idx;
 extern uint8_t *load_rgba_512(const char *path);
 extern int dsfont_load(const char *path);
 extern void dsfont_draw(float x, float y, float scale, uint32_t col, const char *s);
-
-static int load_head(HeadMesh *hp, const char *path) {
-    memset(hp, 0, sizeof(*hp));
+static int read_ppak(const char *path, uint32_t meta[2], uint8_t **tex, UiVert **verts, uint32_t *out_vc) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return -1;
-    uint32_t h[4];
-    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x48534544u) { fclose(fp); return -1; }
-    size_t tb = 256u * 256u * 4u;
-    hp->fvc = h[1]; hp->hvc = h[2]; hp->head_vc = (h[3] > 0u && h[3] <= h[1]) ? h[3] : h[1];
-    hp->ft = (uint8_t *)memalign(16, tb); hp->ht = (uint8_t *)memalign(16, tb);
-    hp->fv = hp->fvc ? (UiVert *)memalign(16, hp->fvc * sizeof(UiVert)) : NULL;
-    hp->hv = hp->hvc ? (UiVert *)memalign(16, hp->hvc * sizeof(UiVert)) : NULL;
-    int ok = hp->ft && hp->ht && fread(hp->ft, 1, tb, fp) == tb && fread(hp->ht, 1, tb, fp) == tb &&
-        (!hp->fvc || (hp->fv && fread(hp->fv, sizeof(UiVert), hp->fvc, fp) == hp->fvc)) &&
-        (!hp->hvc || (hp->hv && fread(hp->hv, sizeof(UiVert), hp->hvc, fp) == hp->hvc));
+    uint32_t h[4]; PpakEntry ent[3];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 3u) { fclose(fp); return -1; }
+    if (fread(ent, sizeof(PpakEntry), 3, fp) != 3) { fclose(fp); return -1; }
+    fseek(fp, (long)ent[0].off, SEEK_SET);
+    if (fread(meta, 4, 2, fp) != 2) { fclose(fp); return -1; }
+    uint8_t *tbuf = (uint8_t *)memalign(16, ent[1].sz);
+    UiVert *vbuf = ent[2].sz ? (UiVert *)memalign(16, ent[2].sz) : NULL;
+    fseek(fp, (long)ent[1].off, SEEK_SET);
+    int ok = tbuf && fread(tbuf, 1, ent[1].sz, fp) == ent[1].sz;
+    if (ok && ent[2].sz) { fseek(fp, (long)ent[2].off, SEEK_SET); ok = vbuf && fread(vbuf, 1, ent[2].sz, fp) == ent[2].sz; }
     fclose(fp);
-    if (!ok) { free(hp->ft); free(hp->ht); free(hp->fv); free(hp->hv); memset(hp, 0, sizeof(*hp)); return -1; }
+    if (!ok) { free(tbuf); free(vbuf); return -1; }
+    free(*tex); free(*verts); *tex = tbuf; *verts = vbuf;
+    *out_vc = ent[2].sz / (uint32_t)sizeof(UiVert);
+    sceKernelDcacheWritebackAll(); return 0;
+}
+static void load_gender_pack(CharPack *cp, int female) {
+    uint32_t meta[2] = { 0u, 0u };
+    if (read_ppak(female ? "assets/face_f.ppak" : "assets/face_m.ppak", meta, &cp->bt, &cp->bv, &cp->body_vc) != 0) return;
+    cp->head_vc = (meta[0] > 0u && meta[0] <= cp->body_vc) ? meta[0] : cp->body_vc;
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
-    for (uint32_t i = 0; i < hp->fvc; ++i) {
-        UiVert *v = &hp->fv[i];
+    for (uint32_t i = 0; i < cp->body_vc; ++i) {
+        UiVert *v = &cp->bv[i];
         if (v->x < x0) x0 = v->x; if (v->x > x1) x1 = v->x;
         if (v->y < y0) y0 = v->y; if (v->y > y1) y1 = v->y;
         if (v->z < z0) z0 = v->z; if (v->z > z1) z1 = v->z;
     }
-    hp->cx = 0.5f * (x0 + x1); hp->cy = 0.5f * (y0 + y1); hp->cz = 0.5f * (z0 + z1);
-    hp->sc = (y1 - y0 > 0.001f) ? (1.0f / (y1 - y0)) : 1.0f;
-    sceKernelDcacheWritebackAll();
-    return 0;
+    cp->cx = 0.5f * (x0 + x1); cp->cy = 0.5f * (y0 + y1); cp->cz = 0.5f * (z0 + z1);
+    cp->sc = (y1 - y0 > 0.001f) ? (1.0f / (y1 - y0)) : 1.0f;
 }
-
-static void free_head(HeadMesh *hp) {
-    free(hp->ft); free(hp->ht); free(hp->fv); free(hp->hv);
-    memset(hp, 0, sizeof(*hp));
+static void load_hair_pack(CharPack *cp, int idx) {
+    char path[40]; uint32_t meta[2] = { 0u, 0u };
+    snprintf(path, sizeof(path), "assets/hair_f%d.ppak", idx);
+    (void)read_ppak(path, meta, &cp->ht, &cp->hv, &cp->hair_vc);
 }
-
 static uint32_t pack_rgb(int r, int g, int b) {
     if (r < 0) r = 0; if (r > 255) r = 255;
     if (g < 0) g = 0; if (g > 255) g = 255;
     if (b < 0) b = 0; if (b > 255) b = 255;
     return 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
 }
-static void draw_model(const HeadMesh *hp, int x0, int y0, int x1, int y1, float ex, float ey, float dist, float yaw, uint32_t skin, uint32_t hair, int bust_only) {
+static void draw_model(const CharPack *cp, int x0, int y0, int x1, int y1, float ex, float ey, float dist, float yaw, uint32_t skin, uint32_t hair, int bust) {
     sceGuScissor(x0, y0, x1, y1);
     sceGuEnable(GU_DEPTH_TEST); sceGuDepthFunc(GU_GEQUAL); sceGuDepthRange(65535, 0);
     sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexScale(1.0f, 1.0f);
@@ -68,22 +70,14 @@ static void draw_model(const HeadMesh *hp, int x0, int y0, int x1, int y1, float
     sceGumPerspective(34.0f, 480.0f / 272.0f, 0.2f, 25.0f);
     ScePspFVector3 eye = { ex, ey, dist }, tgt = { ex, ey, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
     sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
-    ScePspFVector3 sc = { hp->sc, hp->sc, hp->sc }, tr = { -hp->cx, -hp->cy, -hp->cz };
+    ScePspFVector3 sc = { cp->sc, cp->sc, cp->sc }, tr = { -cp->cx, -cp->cy, -cp->cz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
     sceGumRotateY(yaw); sceGumScale(&sc); sceGumTranslate(&tr); sceGumUpdateMatrix();
-    if (hp->fvc) {
-        sceGuColor(skin);
-        sceGuTexImage(0, 256, 256, 256, hp->ft);
-        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, bust_only ? (int)hp->head_vc : (int)hp->fvc, 0, hp->fv);
-    }
-    if (hp->hvc) {
-        sceGuColor(hair);
-        sceGuTexImage(0, 256, 256, 256, hp->ht);
-        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)hp->hvc, 0, hp->hv);
-    }
+    uint32_t vc = bust ? cp->head_vc : cp->body_vc;
+    if (vc && cp->bt && cp->bv) { sceGuColor(skin); sceGuTexImage(0, 256, 256, 256, cp->bt); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)vc, 0, cp->bv); }
+    if (cp->hair_vc && cp->ht && cp->hv) { sceGuColor(hair); sceGuTexImage(0, 256, 256, 256, cp->ht); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->hair_vc, 0, cp->hv); }
     sceGuColor(0xFFFFFFFFu); sceGuScissor(0, 0, 480, 272); sceGuDisable(GU_DEPTH_TEST);
 }
-
 int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     uint8_t rows[10][288]; memset(rows, 0, sizeof(rows));
     FILE *cf = fopen("assets/classes.bin", "rb");
@@ -92,49 +86,46 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     static const char *kStats[8] = { "Vitality", "Intelligence", "Endurance", "Strength", "Dexterity", "Magic", "Faith", "Luck" };
     static const char *kClasses[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
     static const char *kNames[6] = { "Slayer", "Ostrava", "Biorr", "Yuria", "Freke", "Selen" };
-    static const char *kSliders[6] = { "Skin Red", "Skin Green", "Skin Blue", "Hair Red", "Hair Green", "Hair Blue" };
-
+    static const char *kSliders[7] = { "Hair Style", "Skin Red", "Skin Green", "Skin Blue", "Hair Red", "Hair Green", "Hair Blue" };
     uint8_t *pg_prof = load_rgba_512("assets/cc_page_profile.rgba");
     uint8_t *pg_edit = load_rgba_512("assets/cc_page_faceedit.rgba");
     dsfont_load("assets/dsfont.bin");
-
-    HeadMesh hp; int has = (load_head(&hp, "assets/head_preview.bin") == 0);
-    int mode = 0; /* 0 = Create Profile, 1 = Edit Appearance */
-    int row = 0, name_idx = 0, gender = 1, cls = 1, edit_row = 0, ok = 0;
+    CharPack cp; memset(&cp, 0, sizeof(cp));
+    int mode = 0, row = 0, name_idx = 0, gender = 1, cls = 1, hair_idx = 1, edit_row = 0, ok = 0;
     int tune[6] = { 215, 195, 180, 90, 75, 65 };
     float yaw = 0.0f;
-
+    load_gender_pack(&cp, gender); load_hair_pack(&cp, hair_idx);
     while (g_active) {
         sceCtrlReadBufferPositive(pad, 1);
         uint32_t pr = pad->Buttons & ~(*prev); *prev = pad->Buttons;
         float ax = ((float)pad->Lx - 128.0f) / 128.0f;
         if (ax > 0.2f || ax < -0.2f) yaw += ax * 0.06f;
-
         if (mode == 0) {
-            if (pr & PSP_CTRL_UP)   row = (row + 4) % 5;
+            if (pr & PSP_CTRL_UP) row = (row + 4) % 5;
             if (pr & PSP_CTRL_DOWN) row = (row + 1) % 5;
-            if (row == 0 && (pr & PSP_CTRL_LEFT))  name_idx = (name_idx + 5) % 6;
+            if (row == 0 && (pr & PSP_CTRL_LEFT)) name_idx = (name_idx + 5) % 6;
             if (row == 0 && (pr & PSP_CTRL_RIGHT)) name_idx = (name_idx + 1) % 6;
-            if (row == 1 && (pr & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT))) gender = !gender;
-            if (row == 2 && (pr & PSP_CTRL_LEFT))  cls = (cls + 9) % 10;
+            if (row == 1 && (pr & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT))) { gender = !gender; load_gender_pack(&cp, gender); }
+            if (row == 2 && (pr & PSP_CTRL_LEFT)) cls = (cls + 9) % 10;
             if (row == 2 && (pr & PSP_CTRL_RIGHT)) cls = (cls + 1) % 10;
             if (pr & PSP_CTRL_CIRCLE) { ok = 0; break; }
-            if (pr & (PSP_CTRL_CROSS | PSP_CTRL_START)) {
-                if (row == 3) { mode = 1; continue; }
-                if (row == 4 || (pr & PSP_CTRL_START)) { ok = 1; break; }
-            }
+            if (pr & (PSP_CTRL_CROSS | PSP_CTRL_START)) { if (row == 3) { mode = 1; continue; } if (row == 4 || (pr & PSP_CTRL_START)) { ok = 1; break; } }
         } else {
-            if (pr & PSP_CTRL_UP)   edit_row = (edit_row + 5) % 6;
-            if (pr & PSP_CTRL_DOWN) edit_row = (edit_row + 1) % 6;
-            if ((pad->Buttons & PSP_CTRL_LEFT) && tune[edit_row] > 0)    tune[edit_row] -= 2;
-            if ((pad->Buttons & PSP_CTRL_RIGHT) && tune[edit_row] < 255) tune[edit_row] += 2;
+            if (pr & PSP_CTRL_UP) edit_row = (edit_row + 6) % 7;
+            if (pr & PSP_CTRL_DOWN) edit_row = (edit_row + 1) % 7;
+            if (edit_row == 0) {
+                if (pr & PSP_CTRL_LEFT) { hair_idx = (hair_idx == 1) ? 7 : hair_idx - 1; load_hair_pack(&cp, hair_idx); }
+                if (pr & PSP_CTRL_RIGHT) { hair_idx = (hair_idx % 7) + 1; load_hair_pack(&cp, hair_idx); }
+            } else {
+                int ti = edit_row - 1;
+                if ((pad->Buttons & PSP_CTRL_LEFT) && tune[ti] > 0) tune[ti] -= 2;
+                if ((pad->Buttons & PSP_CTRL_RIGHT) && tune[ti] < 255) tune[ti] += 2;
+            }
             if (pr & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) mode = 0;
         }
-
         uint32_t skin = pack_rgb(tune[0], tune[1], tune[2]);
         uint32_t hair = pack_rgb(tune[3], tune[4], tune[5]);
         uint8_t *bg = mode ? pg_edit : pg_prof;
-
         sceKernelDcacheWritebackAll();
         sceGuStart(GU_DIRECT, g_title_list);
         sceGuScissor(0, 0, 480, 272); sceGuDisable(GU_DEPTH_TEST);
@@ -146,18 +137,19 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             sceGuTexImage(0, 512, 512, 512, bg);
             sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
         }
-        if (has) {
-            draw_model(&hp, 292, 60, 431, 238, -0.45f, 0.0f, 4.3f, yaw, 0xFFB8B8B8u, 0xFF909090u, 0);
-            draw_model(&hp, 148, 105, 286, 238, 0.0f, 0.42f, 1.05f, yaw, skin, hair, 1);
+        if (mode == 0) {
+            draw_model(&cp, 292, 60, 431, 238, -0.45f, 0.0f, 4.3f, yaw, 0xFFB8B8B8u, 0xFF909090u, 0);
+            draw_model(&cp, 148, 105, 286, 238, 0.0f, 0.42f, 1.05f, yaw, skin, hair, 1);
+        } else {
+            draw_model(&cp, 292, 56, 464, 236, -0.58f, 0.40f, 1.15f, yaw, skin, hair, 1);
         }
-
         char buf[64];
         if (mode == 0) {
-            dsfont_draw(46.0f, 10.0f,  0.56f, 0xFFEDE4D2u, "Create Profile");
-            dsfont_draw(38.0f, 34.0f,  0.38f, 0xFFCBB696u, "Edit your character's appearance.");
-            dsfont_draw(54.0f, 60.0f,  0.38f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Name");
-            dsfont_draw(54.0f, 75.0f,  0.38f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Gender");
-            dsfont_draw(54.0f, 90.0f,  0.38f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Class");
+            dsfont_draw(46.0f, 10.0f, 0.56f, 0xFFEDE4D2u, "Create Profile");
+            dsfont_draw(38.0f, 34.0f, 0.38f, 0xFFCBB696u, "Edit your character appearance.");
+            dsfont_draw(54.0f, 60.0f, 0.38f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Name");
+            dsfont_draw(54.0f, 75.0f, 0.38f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Gender");
+            dsfont_draw(54.0f, 90.0f, 0.38f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Class");
             dsfont_draw(54.0f, 105.0f, 0.34f, (row == 3) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Edit Appearance");
             dsfont_draw(194.0f, 60.0f, 0.38f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, kNames[name_idx]);
             dsfont_draw(194.0f, 75.0f, 0.38f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, gender ? "Female" : "Male");
@@ -165,8 +157,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             dsfont_draw(86.0f, 226.0f, 0.44f, (row == 4) ? 0xFF70D8FFu : 0xFFE6DCC8u, "OK");
             int sum = 0;
             for (int s = 0; s < 8; ++s) {
-                int v = (int)rows[cls][kOffs[s]];
-                sum += v;
+                int v = (int)rows[cls][kOffs[s]]; sum += v;
                 float sy = 67.0f + (float)s * 14.0f;
                 dsfont_draw(316.0f, sy, 0.37f, 0xFFE6DCC8u, kStats[s]);
                 snprintf(buf, sizeof(buf), "%2d", v);
@@ -177,15 +168,17 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             dsfont_draw(412.0f, 183.0f, 0.37f, 0xFFE6DCC8u, buf);
             dsfont_draw(36.0f, 253.0f, 0.34f, 0xFFC8B89Eu, "D-Pad: Select Item   X: Select   O: Back   Analog: Rotate");
         } else {
-            for (int i = 0; i < 6; ++i) {
-                snprintf(buf, sizeof(buf), "%s: %d", kSliders[i], tune[i]);
-                dsfont_draw(24.0f, 62.0f + (float)i * 22.0f, 0.40f, (i == edit_row) ? 0xFF70D8FFu : 0xFFE6DCC8u, buf);
+            for (int i = 0; i < 7; ++i) {
+                int val = (i == 0) ? hair_idx : tune[i - 1];
+                snprintf(buf, sizeof(buf), "%s: %d", kSliders[i], val);
+                dsfont_draw(24.0f, 58.0f + (float)i * 21.0f, 0.40f, (i == edit_row) ? 0xFF70D8FFu : 0xFFE6DCC8u, buf);
             }
-            dsfont_draw(24.0f, 226.0f, 0.38f, 0xFFE6DCC8u, "O / Start: Done");
+            dsfont_draw(24.0f, 232.0f, 0.36f, 0xFFE6DCC8u, "O / Start: Done   Analog: Rotate");
         }
         sceGuFinish(); sceGuSync(0, 0);
         sceDisplayWaitVblankStart(); sceGuSwapBuffers(); ++g_frame_idx;
     }
-    free(pg_prof); free(pg_edit); free_head(&hp);
+    free(cp.bt); free(cp.ht); free(cp.bv); free(cp.hv);
+    free(pg_prof); free(pg_edit);
     return ok;
 }
