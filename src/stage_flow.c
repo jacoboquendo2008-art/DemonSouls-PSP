@@ -16,7 +16,7 @@ typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
 typedef struct { float cx, cz, rad; } BatchBound;
 typedef struct { uint32_t first, count, bones; float dur; } AnimClip;
 typedef struct { uint32_t nclips; AnimClip clips[5]; float *samples; } AnimBank;
-typedef struct { float u, v; uint32_t col; float x, y, z; uint32_t bidx; float bw; } SkinVert;
+typedef struct { float u, v; uint32_t col; float x, y, z; uint8_t bi[4]; float bw[4]; } SkinVert;
 typedef struct {
     uint32_t part_vc[3], total_vc;
     uint8_t *ptex[3];
@@ -194,8 +194,40 @@ static void skin_load(SkinnedArmor *sa, char g, int ci) {
     fclose(fp);
 }
 static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t cid, float t) {
-    (void)ab; (void)cid; (void)t;
     if (!sa->total_vc || !sa->posed) return;
+    if (ab && ab->samples && cid < ab->nclips) {
+        const AnimClip *c = &ab->clips[cid];
+        if (c->count && c->bones) {
+            float dur = (c->dur > 0.01f) ? c->dur : 1.0f;
+            float ft = (fmodf(t, dur) / dur) * (float)c->count;
+            uint32_t f0 = (uint32_t)ft;
+            if (f0 >= c->count) f0 = c->count - 1u;
+            uint32_t f1 = (f0 + 1u) % c->count;
+            float alpha = ft - (float)f0;
+            const float *p0 = &ab->samples[(c->first + f0) * c->bones * 12u];
+            const float *p1 = &ab->samples[(c->first + f1) * c->bones * 12u];
+            for (uint32_t i = 0; i < sa->total_vc; ++i) {
+                const SkinVert *rv = &sa->rest[i];
+                float x = rv->x, y = rv->y, z = rv->z;
+                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                for (int k = 0; k < 4; ++k) {
+                    float w = rv->bw[k];
+                    if (w <= 0.0001f) continue;
+                    uint32_t bi = (rv->bi[k] < c->bones) ? (uint32_t)rv->bi[k] : 0u;
+                    const float *a = &p0[bi * 12u];
+                    const float *b = &p1[bi * 12u];
+                    float m0 = a[0] + (b[0] - a[0]) * alpha, m1 = a[1] + (b[1] - a[1]) * alpha, m2 = a[2] + (b[2] - a[2]) * alpha, m3 = a[3] + (b[3] - a[3]) * alpha;
+                    float m4 = a[4] + (b[4] - a[4]) * alpha, m5 = a[5] + (b[5] - a[5]) * alpha, m6 = a[6] + (b[6] - a[6]) * alpha, m7 = a[7] + (b[7] - a[7]) * alpha;
+                    float m8 = a[8] + (b[8] - a[8]) * alpha, m9 = a[9] + (b[9] - a[9]) * alpha, m10 = a[10] + (b[10] - a[10]) * alpha, m11 = a[11] + (b[11] - a[11]) * alpha;
+                    ox += w * (m0 * x + m1 * y + m2 * z + m3);
+                    oy += w * (m4 * x + m5 * y + m6 * z + m7);
+                    oz += w * (m8 * x + m9 * y + m10 * z + m11);
+                }
+                sa->posed[i].x = ox; sa->posed[i].y = oy; sa->posed[i].z = oz;
+            }
+            sceKernelDcacheWritebackAll();
+        }
+    }
     uint32_t off = 0u;
     for (int k = 0; k < 3; ++k) {
         uint32_t cnt = sa->part_vc[k];
