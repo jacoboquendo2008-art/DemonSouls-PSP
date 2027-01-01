@@ -78,8 +78,8 @@ void run_tutorial_map(void) {
         float ay = ((float)pad.Ly - 128.0f) / 128.0f;
         if (fabsf(ax) > 0.2f || fabsf(ay) > 0.2f) {
             float s = sinf(yaw), c = cosf(yaw);
-            px += (ay * s - ax * c) * 0.35f;
-            pz += (ay * c + ax * s) * 0.35f;
+            px += (ay * s + ax * c) * 0.35f;
+            pz += (ay * c - ax * s) * 0.35f;
         }
         sceGuStart(GU_DIRECT, g_title_list);
         sceGuScissor(0, 0, 480, 272);

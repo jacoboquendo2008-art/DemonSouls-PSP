@@ -97,7 +97,8 @@ static void draw_model(const CharPack *cp, int x0, int y0, int x1, int y1, float
     sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexScale(1.0f, 1.0f);
     sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
     sceGumPerspective(34.0f, 480.0f / 272.0f, 0.2f, 25.0f);
-    ScePspFVector3 eye = { ex, bust ? 0.0f : ey, dist }, tgt = { ex, ey, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
+    float cam_y = bust ? 0.0f : ey;
+    ScePspFVector3 eye = { ex, cam_y, dist }, tgt = { ex, cam_y, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
     sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
     float use_sc = bust ? cp->hsc : cp->sc;
     float use_cy = bust ? cp->hcy : cp->cy;
@@ -193,7 +194,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         sceCtrlReadBufferPositive(pad, 1);
         uint32_t pr = pad->Buttons & ~(*prev); *prev = pad->Buttons;
         float ax = ((float)pad->Lx - 128.0f) / 128.0f;
-        if (ax > 0.2f || ax < -0.2f) yaw += ax * 0.06f;
+        if (ax > 0.2f || ax < -0.2f) yaw -= ax * 0.06f;
         if (mode == 0) {
             if (pr & PSP_CTRL_UP) row = (row + 4) % 5;
             if (pr & PSP_CTRL_DOWN) row = (row + 1) % 5;
@@ -234,9 +235,9 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         }
         if (mode == 0) {
             draw_model(&cp, 292, 60, 431, 238, -0.45f, 0.0f, 4.3f, yaw, 0xFFB8B8B8u, 0xFF909090u, 0);
-            draw_model(&cp, 148, 105, 286, 238, 0.0f, 0.42f, 1.05f, yaw, skin, hair, 1);
+            draw_model(&cp, 148, 105, 286, 238, 0.0f, 0.0f, 1.35f, yaw, skin, hair, 1);
         } else {
-            draw_model(&cp, 292, 56, 464, 236, -0.58f, 0.40f, 1.15f, yaw, skin, hair, 1);
+            draw_model(&cp, 292, 56, 464, 236, -0.58f, 0.0f, 1.35f, yaw, skin, hair, 1);
         }
         char buf[64];
         if (mode == 0) {
