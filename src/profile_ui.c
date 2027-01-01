@@ -1,4 +1,6 @@
 #include "engine_types.h"
+#include "player_profile.h"
+PlayerProfile g_player;
 #include <pspkernel.h>
 #include <pspctrl.h>
 #include <pspdisplay.h>
@@ -271,6 +273,9 @@ static void open_psp_osk(char name_buf[17], SceCtrlData *pad, uint32_t *prev) {
     sceCtrlReadBufferPositive(pad, 1);
     *prev = pad->Buttons;
 }
+static int32_t read_be32(const uint8_t *b) {
+    return (int32_t)(((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | (uint32_t)b[3]);
+}
 int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     uint8_t rows[10][288]; memset(rows, 0, sizeof(rows));
     FILE *cf = fopen("assets/classes.bin", "rb");
@@ -422,5 +427,25 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     }
     free(cp.ft); free(cp.fv); free(cp.bt); free(cp.at); free(cp.ht); free(cp.bv); free(cp.av); free(cp.hv);
     free(fm.base); free(fm.deltas); free(uip.items); free(uip.atlas); free(pg_prof); free(pg_edit);
+    if (ok) {
+        memset(&g_player, 0, sizeof(g_player));
+        snprintf(g_player.name, sizeof(g_player.name), "%s", custom_name);
+        g_player.gender = gender;
+        g_player.cls_idx = cls;
+        g_player.hair_idx = hair_idx;
+        for (int i = 0; i < 6; ++i) { g_player.tune[i] = tune[i]; g_player.morph_w[i] = morph_w[i]; }
+        int sum = 0;
+        for (int i = 0; i < 8; ++i) { g_player.stats[i] = (int)rows[cls][kOffs[i]]; sum += g_player.stats[i]; }
+        g_player.soul_level = (sum - 79 < 1) ? 1 : (sum - 79);
+        g_player.max_hp = 350 + g_player.stats[0] * 25; g_player.hp = g_player.max_hp;
+        g_player.max_mp = 50 + g_player.stats[1] * 8;   g_player.mp = g_player.max_mp;
+        g_player.max_st = 70 + g_player.stats[2] * 3;   g_player.st = g_player.max_st;
+        g_player.wep_r = read_be32(&rows[cls][0x3C]);
+        g_player.wep_l = read_be32(&rows[cls][0x40]);
+        g_player.armor_id[0] = read_be32(&rows[cls][0x4C]);
+        g_player.armor_id[1] = read_be32(&rows[cls][0x50]);
+        g_player.armor_id[2] = read_be32(&rows[cls][0x54]);
+        g_player.armor_id[3] = read_be32(&rows[cls][0x58]);
+    }
     return ok;
 }

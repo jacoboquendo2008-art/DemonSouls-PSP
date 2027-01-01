@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "player_profile.h"
+extern void dsfont_draw(float x, float y, float scale, uint32_t col, const char *s);
 typedef struct { float u, v; uint32_t col; float x, y, z; } MapVert;
 typedef struct { uint32_t off, sz; } PpakEnt;
 extern unsigned int g_title_list[65536];
@@ -42,7 +44,15 @@ void play_opening_cutscene(void) {
             sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGB);
             sceGuTexImage(0, 256, 256, 256, fbuf);
             sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
-            sceGuFinish(); sceGuSync(0, 0);
+            sceGuDisable(GU_DEPTH_TEST);
+        char hbuf[96];
+        snprintf(hbuf, sizeof(hbuf), "%s  |  %s  SL %d", g_player.name[0] ? g_player.name : "Slayer", kClsNames[ci], g_player.soul_level);
+        dsfont_draw(12.0f, 8.0f, 0.36f, 0xFFE6DCC8u, hbuf);
+        snprintf(hbuf, sizeof(hbuf), "HP %d/%d  MP %d/%d  ST %d/%d", g_player.hp, g_player.max_hp, g_player.mp, g_player.max_mp, g_player.st, g_player.max_st);
+        dsfont_draw(12.0f, 22.0f, 0.34f, 0xFF8EB6CCu, hbuf);
+        snprintf(hbuf, sizeof(hbuf), "R:%ld  L:%ld", (long)g_player.wep_r, (long)g_player.wep_l);
+        dsfont_draw(12.0f, 252.0f, 0.33f, 0xFFC8B89Eu, hbuf);
+        sceGuFinish(); sceGuSync(0, 0);
             sceDisplayWaitVblankStart(); sceGuSwapBuffers();
         }
     }
@@ -64,6 +74,9 @@ void run_tutorial_map(void) {
     int ok = verts && fread(verts, 1, ent[1].sz, fp) == ent[1].sz;
     fclose(fp);
     if (!ok) { free(verts); return; }
+    static const char *kClsNames[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
+    int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
+    float move_spd = 0.28f + (float)g_player.stats[4] * 0.008f;
     float px = verts[0].x, py = verts[0].y + 2.0f, pz = verts[0].z, yaw = 0.0f;
     sceKernelDcacheWritebackAll();
     SceCtrlData pad;
@@ -78,8 +91,8 @@ void run_tutorial_map(void) {
         float ay = ((float)pad.Ly - 128.0f) / 128.0f;
         if (fabsf(ax) > 0.2f || fabsf(ay) > 0.2f) {
             float s = sinf(yaw), c = cosf(yaw);
-            px += (ay * s + ax * c) * 0.35f;
-            pz += (ay * c - ax * s) * 0.35f;
+            px += (ay * s + ax * c) * move_spd;
+            pz += (ay * c - ax * s) * move_spd;
         }
         sceGuStart(GU_DIRECT, g_title_list);
         sceGuScissor(0, 0, 480, 272);
