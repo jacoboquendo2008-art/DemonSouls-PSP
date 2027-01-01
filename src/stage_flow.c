@@ -13,6 +13,7 @@
 typedef struct { float u, v; uint32_t col; float x, y, z; } MapVert;
 typedef struct { uint32_t off, sz; } PpakEnt;
 typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
+typedef struct { float cx, cz, rad; } BatchBound;
 typedef struct { uint32_t first, count, bones; float dur; } AnimClip;
 typedef struct { uint32_t nclips; AnimClip clips[5]; float *samples; } AnimBank;
 typedef struct {
@@ -201,7 +202,8 @@ void play_opening_cutscene(void) {
         sceKernelDcacheWritebackAll();
         for (int r = 0; r < 4 && g_active; ++r) {
             sceGuStart(GU_DIRECT, g_title_list);
-            sceGuDisable(GU_DEPTH_TEST);
+            sceGuDisable(GU_FOG);
+        sceGuDisable(GU_DEPTH_TEST);
             sceGuEnable(GU_TEXTURE_2D);
             sceGuTexMode(GU_PSM_5650, 0, 0, 0);
             sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGB);
@@ -229,6 +231,7 @@ static int run_map_block(const char *path) {
     uint8_t  *texs    = ent[1].sz ? (uint8_t  *)memalign(16, ent[1].sz) : NULL;
     MapBatch *batches = ent[2].sz ? (MapBatch *)memalign(16, ent[2].sz) : NULL;
     MapVert  *verts   = ent[3].sz ? (MapVert  *)memalign(16, ent[3].sz) : NULL;
+    BatchBound *bounds = meta[1] ? (BatchBound *)calloc(meta[1], sizeof(BatchBound)) : NULL;
     int ok = texs && batches && verts;
     if (ok) { fseek(fp, (long)ent[1].off, SEEK_SET); ok = fread(texs, 1, ent[1].sz, fp) == ent[1].sz; }
     if (ok) { fseek(fp, (long)ent[2].off, SEEK_SET); ok = fread(batches, 1, ent[2].sz, fp) == ent[2].sz; }
@@ -247,6 +250,23 @@ static int run_map_block(const char *path) {
     int locked = 0, blocking = 0;
     uint32_t act_clip = 0u;
     (void)wp_snap_ground(verts, total_vc, px, pz, py + 2.0f, &py);
+    if (bounds) {
+        for (uint32_t b = 0; b < meta[1]; ++b) {
+            const MapBatch *mb = &batches[b];
+            if (!mb->count) continue;
+            float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+            uint32_t step = (mb->count > 300u) ? (mb->count / 150u) : 1u;
+            for (uint32_t k = 0; k < mb->count; k += step) {
+                const MapVert *v = &verts[mb->first_v + k];
+                if (v->x < x0) x0 = v->x; if (v->x > x1) x1 = v->x;
+                if (v->z < z0) z0 = v->z; if (v->z > z1) z1 = v->z;
+            }
+            bounds[b].cx = 0.5f * (x0 + x1);
+            bounds[b].cz = 0.5f * (z0 + z1);
+            float dx = 0.5f * (x1 - x0), dz = 0.5f * (z1 - z0);
+            bounds[b].rad = sqrtf(dx * dx + dz * dz) + 4.0f;
+        }
+    }
     sceKernelDcacheWritebackAll();
     int next_blk = 0;
     SceCtrlData pad; sceCtrlReadBufferPositive(&pad, 1);
@@ -305,10 +325,12 @@ static int run_map_block(const char *path) {
         sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
         sceGuTexWrap(GU_REPEAT, GU_REPEAT);
         sceGuTexScale(1.0f, 1.0f);
-        sceGuClearColor(0xFF14110Fu); sceGuClearDepth(0);
+        sceGuEnable(GU_FOG);
+        sceGuFog(16.0f, 36.0f, 0xFF1A1614u);
+        sceGuClearColor(0xFF1A1614u); sceGuClearDepth(0);
         sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
         sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
-        sceGumPerspective(55.0f, 480.0f / 272.0f, 0.3f, 240.0f);
+        sceGumPerspective(55.0f, 480.0f / 272.0f, 0.3f, 38.0f);
         float cdist = 3.4f * cosf(cam_pitch);
         ScePspFVector3 eye = { px + sinf(cam_yaw) * cdist, py + 1.35f + 3.4f * sinf(cam_pitch), pz + cosf(cam_yaw) * cdist };
         ScePspFVector3 tgt = locked ? (ScePspFVector3){ lock_x, lock_y, lock_z } : (ScePspFVector3){ px - sinf(cam_yaw) * 1.2f, py + 1.35f, pz - cosf(cam_yaw) * 1.2f };
@@ -318,6 +340,11 @@ static int run_map_block(const char *path) {
         for (uint32_t b = 0; b < meta[1]; ++b) {
             const MapBatch *mb = &batches[b];
             if (!mb->count || mb->tex_idx >= meta[0]) continue;
+            if (bounds) {
+                float ddx = bounds[b].cx - px, ddz = bounds[b].cz - pz;
+                float lim = 42.0f + bounds[b].rad;
+                if (ddx * ddx + ddz * ddz > lim * lim) continue;
+            }
             sceGuTexImage(0, 128, 128, 128, texs + (size_t)mb->tex_idx * (128u * 128u * 4u));
             sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)mb->count, 0, verts + mb->first_v);
         }
@@ -334,7 +361,7 @@ static int run_map_block(const char *path) {
         sceGuFinish(); sceGuSync(0, 0);
         sceDisplayWaitVblankStart(); sceGuSwapBuffers();
     }
-    free(ab.samples); wp_free(&wp); free(texs); free(batches); free(verts);
+    free(bounds); free(ab.samples); wp_free(&wp); free(texs); free(batches); free(verts);
     return next_blk;
 }
 void run_tutorial_map(void) {
