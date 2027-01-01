@@ -293,6 +293,63 @@ void play_opening_cutscene(void) {
     sceGuFinish(); sceGuSync(0, 0);
     free(fbufs[0]); free(fbufs[1]); fclose(fp);
 }
+static MapVert __attribute__((aligned(16))) g_hud_q[48];
+static uint8_t *hud_load_atlas(const char *path) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return NULL;
+    uint32_t h[4]; PpakEnt e;
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 1u || fread(&e, sizeof(PpakEnt), 1, fp) != 1) { fclose(fp); return NULL; }
+    uint8_t *buf = (uint8_t *)memalign(16, e.sz);
+    fseek(fp, (long)e.off, SEEK_SET);
+    if (!buf || fread(buf, 1, e.sz, fp) != e.sz) { free(buf); fclose(fp); return NULL; }
+    fclose(fp);
+    return buf;
+}
+static void hud_push(int *n, float u0, float v0, float u1, float v1, uint32_t col, float x, float y, float w, float h) {
+    if (*n + 2 > 48 || w <= 0.0f || h <= 0.0f) return;
+    g_hud_q[(*n)++] = (MapVert){ u0, v0, col, x, y, 0.0f };
+    g_hud_q[(*n)++] = (MapVert){ u1, v1, col, x + w, y + h, 0.0f };
+}
+static void hud_draw(const uint8_t *atlas, const char *cls_name) {
+    if (!atlas) return;
+    int n = 0;
+    float hp_f = (g_player.max_hp > 0) ? ((float)g_player.hp / (float)g_player.max_hp) : 1.0f;
+    float mp_f = (g_player.max_mp > 0) ? ((float)g_player.mp / (float)g_player.max_mp) : 1.0f;
+    float st_f = (g_player.max_st > 0) ? ((float)g_player.st / (float)g_player.max_st) : 1.0f;
+    if (hp_f < 0.0f) hp_f = 0.0f; if (hp_f > 1.0f) hp_f = 1.0f;
+    if (mp_f < 0.0f) mp_f = 0.0f; if (mp_f > 1.0f) mp_f = 1.0f;
+    if (st_f < 0.0f) st_f = 0.0f; if (st_f > 1.0f) st_f = 1.0f;
+    float hp_w = 132.0f, mp_w = 104.0f, st_w = 114.0f;
+    /* Top-left HP / MP / Stamina troughs + live fills + Menu13 rules */
+    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD024201Eu, 14.0f, 10.0f, hp_w, 8.0f);
+    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF2828A8u, 15.0f, 11.0f, (hp_w - 2.0f) * hp_f, 6.0f);
+    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xFFAAAAAAu, 14.0f, 10.0f, hp_w, 1.5f);
+    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD024201Eu, 14.0f, 21.0f, mp_w, 6.0f);
+    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFFB85826u, 15.0f, 22.0f, (mp_w - 2.0f) * mp_f, 4.0f);
+    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xD024201Eu, 14.0f, 30.0f, st_w, 7.0f);
+    hud_push(&n, 36.0f, 30.0f, 52.0f, 46.0f, 0xFF347C2Eu, 15.0f, 31.0f, (st_w - 2.0f) * st_f, 5.0f);
+    /* Bottom-left quick-slot D-pad diamond (Up / Left / Right / Down) */
+    hud_push(&n, 2.0f, 30.0f, 30.0f, 58.0f, 0xE8FFFFFFu, 28.0f, 198.0f, 22.0f, 24.0f);
+    hud_push(&n, 2.0f, 30.0f, 30.0f, 58.0f, 0xE8FFFFFFu, 10.0f, 218.0f, 22.0f, 26.0f);
+    hud_push(&n, 2.0f, 30.0f, 30.0f, 58.0f, 0xE8FFFFFFu, 46.0f, 218.0f, 22.0f, 26.0f);
+    hud_push(&n, 2.0f, 30.0f, 30.0f, 58.0f, 0xE8FFFFFFu, 28.0f, 238.0f, 22.0f, 26.0f);
+    /* Bottom-right soul counter plate */
+    hud_push(&n, 2.0f, 2.0f, 122.0f, 18.0f, 0xE026221Eu, 396.0f, 244.0f, 72.0f, 18.0f);
+    hud_push(&n, 2.0f, 22.0f, 122.0f, 26.0f, 0xFFBBBBBBu, 396.0f, 244.0f, 72.0f, 1.5f);
+    sceKernelDcacheWritebackAll();
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    sceGuTexImage(0, 256, 256, 256, atlas);
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, n, 0, g_hud_q);
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s  SL %d", cls_name, g_player.soul_level);
+    dsfont_draw(14.0f, 40.0f, 0.28f, 0xFFD8CCB4u, buf);
+    snprintf(buf, sizeof(buf), "L:%ld", (long)g_player.wep_l);
+    dsfont_draw(74.0f, 224.0f, 0.28f, 0xFFC8B89Eu, buf);
+    snprintf(buf, sizeof(buf), "R:%ld", (long)g_player.wep_r);
+    dsfont_draw(74.0f, 238.0f, 0.28f, 0xFFE6DCC8u, buf);
+    dsfont_draw(454.0f, 248.0f, 0.34f, 0xFFE6DCC8u, "0");
+}
 static int run_map_block(const char *path) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return 0;
@@ -316,6 +373,7 @@ static int run_map_block(const char *path) {
     int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
     float move_spd = 0.28f + (float)g_player.stats[4] * 0.008f;
     AnimBank ab; anim_load(&ab, "assets/c0000_anim.ppak");
+    uint8_t *hud_atlas = hud_load_atlas("assets/hud_ui.ppak");
     WorldPlayer wp; wp_load(&wp);
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
     float px = verts[0].x, py = verts[0].y, pz = verts[0].z;
@@ -425,17 +483,11 @@ static int run_map_block(const char *path) {
         uint32_t cur_clip = (act_timer > 0.0f) ? act_clip : ((move_amt > 0.01f) ? 1u : 0u);
         wp_draw(&wp, &ab, cur_clip, px, py, pz, char_yaw, anim_t, blocking ? (move_amt * 0.5f) : move_amt);
         sceGuDisable(GU_DEPTH_TEST);
-        char hbuf[96];
-        snprintf(hbuf, sizeof(hbuf), "%s  |  %s  SL %d", g_player.name[0] ? g_player.name : "Slayer", kClsNames[ci], g_player.soul_level);
-        dsfont_draw(12.0f, 8.0f, 0.36f, 0xFFE6DCC8u, hbuf);
-        snprintf(hbuf, sizeof(hbuf), "HP %d/%d  MP %d/%d  ST %d/%d", g_player.hp, g_player.max_hp, g_player.mp, g_player.max_mp, g_player.st, g_player.max_st);
-        dsfont_draw(12.0f, 22.0f, 0.34f, 0xFF8EB6CCu, hbuf);
-        snprintf(hbuf, sizeof(hbuf), "R:%ld  L:%ld", (long)g_player.wep_r, (long)g_player.wep_l);
-        dsfont_draw(12.0f, 252.0f, 0.33f, 0xFFC8B89Eu, hbuf);
+        hud_draw(hud_atlas, kClsNames[ci]);
         sceGuFinish(); sceGuSync(0, 0);
         sceDisplayWaitVblankStart(); sceGuSwapBuffers();
     }
-    free(bounds); free(ab.samples); wp_free(&wp); free(texs); free(batches); free(verts);
+    free(hud_atlas); free(bounds); free(ab.samples); wp_free(&wp); free(texs); free(batches); free(verts);
     return next_blk;
 }
 void run_tutorial_map(void) {
