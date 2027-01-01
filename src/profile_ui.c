@@ -91,9 +91,16 @@ static uint32_t pack_rgb(int r, int g, int b) {
     if (b < 0) b = 0; if (b > 255) b = 255;
     return 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
 }
+static void tint_verts(UiVert *v, uint32_t vc, uint32_t col) {
+    if (!v) return;
+    for (uint32_t i = 0; i < vc; ++i) v[i].col = col;
+}
 static void draw_model(const CharPack *cp, int x0, int y0, int x1, int y1, float ex, float ey, float dist, float yaw, uint32_t skin, uint32_t hair, int bust) {
     sceGuScissor(x0, y0, x1, y1);
     sceGuEnable(GU_DEPTH_TEST); sceGuDepthFunc(GU_GEQUAL); sceGuDepthRange(65535, 0);
+    tint_verts(cp->fv, cp->head_vc, skin);
+    tint_verts(cp->hv, cp->hair_vc, hair);
+    sceKernelDcacheWritebackAll();
     sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexScale(1.0f, 1.0f);
     sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
     sceGumPerspective(34.0f, 480.0f / 272.0f, 0.2f, 25.0f);
