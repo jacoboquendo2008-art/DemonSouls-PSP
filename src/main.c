@@ -246,7 +246,39 @@ static int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             if (r > 255u) r = 255u;
             if (g > 255u) g = 255u;
             if (b > 255u) b = 255u;
-            uint32_t skin_tint = 0xFF000000u | (b  0u) {
+            uint32_t skin_tint = 0xFF000000u | (b << 16) | (g << 8) | r;
+
+            sceGuScissor(334, 42, 464, 214);
+            sceGuEnable(GU_DEPTH_TEST);
+            sceGuDepthFunc(GU_GEQUAL);
+            sceGuDepthRange(65535, 0);
+
+            sceGumMatrixMode(GU_PROJECTION);
+            sceGumLoadIdentity();
+            sceGumPerspective(36.0f, 480.0f / 272.0f, 0.2f, 20.0f);
+
+            ScePspFVector3 eye = { -0.55f, 0.0f, 2.55f };
+            ScePspFVector3 tgt = { -0.55f, 0.0f, 0.0f };
+            ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
+            sceGumMatrixMode(GU_VIEW);
+            sceGumLoadIdentity();
+            sceGumLookAt(&eye, &tgt, &up);
+
+            ScePspFVector3 sc = { hp.scale, hp.scale, hp.scale };
+            ScePspFVector3 tr = { -hp.cx, -hp.cy, -hp.cz };
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadIdentity();
+            sceGumRotateY(head_yaw);
+            sceGumScale(&sc);
+            sceGumTranslate(&tr);
+            sceGumUpdateMatrix();
+
+            if (hp.face_vc != 0u) {
+                sceGuColor(skin_tint);
+                sceGuTexImage(0, 256, 256, 256, hp.face_tex);
+                sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)hp.face_vc, 0, hp.face_verts);
+            }
+            if (hp.hair_vc != 0u) {
                 sceGuColor(0xFFFFFFFFu);
                 sceGuTexImage(0, 256, 256, 256, hp.hair_tex);
                 sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)hp.hair_vc, 0, hp.hair_verts);
