@@ -265,6 +265,9 @@ static void wp_draw_bone_part(const AnimBank *ab, uint32_t cid, float anim_t, ui
     sceGuTexMode(GU_PSM_8888, 0, 0, 0);
     sceGuTexImage(0, 128, 128, 128, tex);
     sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)vc, 0, (const uint8_t *)verts + voff * 24u);
+    sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix();
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
 }
 
 static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, float px, float py, float pz, float yaw, float anim_t, float move_amt) {
@@ -474,7 +477,7 @@ static int run_map_block(const char *path) {
     while (g_active) {
         sceCtrlReadBufferPositive(&pad, 1);
         uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
-        if (pr & PSP_CTRL_START) break;
+        if (pr & PSP_CTRL_START) { sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix(); break; }
         if (pr & PSP_CTRL_SELECT) { next_blk = 1; break; }
         if ((pr & PSP_CTRL_CIRCLE) && act_timer <= 0.0f && ab.nclips > 2u) {
             act_clip = 2u;
