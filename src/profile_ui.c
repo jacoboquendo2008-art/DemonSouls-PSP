@@ -72,7 +72,7 @@ static void load_gender_pack(CharPack *cp, int female) {
     cp->cx = 0.5f * (x0 + x1); cp->cy = 0.5f * (y0 + y1); cp->cz = 0.5f * (z0 + z1);
     cp->sc = (y1 - y0 > 0.001f) ? (1.0f / (y1 - y0)) : 1.0f;
     cp->hcy = 0.5f * (hy0 + hy1);
-    cp->hsc = (hy1 - hy0 > 0.001f) ? (0.42f / (hy1 - hy0)) : cp->sc;
+    cp->hsc = (hy1 - hy0 > 0.001f) ? (0.28f / (hy1 - hy0)) : cp->sc;
     sceKernelDcacheWritebackAll();
 }
 static void load_class_pack(CharPack *cp, int female, int cls) {
@@ -188,14 +188,14 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     static const char *kStats[8] = { "Vitality", "Intelligence", "Endurance", "Strength", "Dexterity", "Magic", "Faith", "Luck" };
     static const char *kClasses[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
     static const char *kNames[6] = { "Slayer", "Ostrava", "Biorr", "Yuria", "Freke", "Selen" };
-    static const char *kSliders[7] = { "Hair Style", "Skin Red", "Skin Green", "Skin Blue", "Hair Red", "Hair Green", "Hair Blue" };
+    static const char *kSliders[9] = { "Hair Style", "Skin Red", "Skin Green", "Skin Blue", "Hair Red", "Hair Green", "Hair Blue", "Randomize", "Similar Face" };
     uint8_t *pg_prof = load_rgba_512("assets/cc_page_profile.rgba");
     uint8_t *pg_edit = load_rgba_512("assets/cc_page_faceedit.rgba");
     dsfont_load("assets/dsfont.bin");
     CharPack cp; memset(&cp, 0, sizeof(cp));
     int mode = 0, row = 0, name_idx = 0, gender = 1, cls = 1, hair_idx = 1, edit_row = 0, ok = 0;
     char custom_name[17] = "Slayer";
-    int tune[6] = { 215, 195, 180, 90, 75, 65 };
+    int tune[6] = { 245, 240, 235, 120, 105, 95 };
     float yaw = 0.0f;
     load_gender_pack(&cp, gender); load_class_pack(&cp, gender, cls); load_hair_pack(&cp, gender, hair_idx); load_hair_pack(&cp, gender, hair_idx);
     while (g_active) {
@@ -215,15 +215,35 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             if (pr & (PSP_CTRL_CROSS | PSP_CTRL_START)) { if (row == 0 && (pr & PSP_CTRL_CROSS)) { open_psp_osk(custom_name, pad, prev); continue; }
                 if (row == 3) { mode = 1; continue; } if (row == 4 || (pr & PSP_CTRL_START)) { ok = 1; break; } }
         } else {
-            if (pr & PSP_CTRL_UP) edit_row = (edit_row + 6) % 7;
-            if (pr & PSP_CTRL_DOWN) edit_row = (edit_row + 1) % 7;
+            if (pr & PSP_CTRL_UP) edit_row = (edit_row + 8) % 9;
+            if (pr & PSP_CTRL_DOWN) edit_row = (edit_row + 1) % 9;
             if (edit_row == 0) {
                 if (pr & PSP_CTRL_LEFT) { hair_idx = (hair_idx == 1) ? 7 : hair_idx - 1; load_hair_pack(&cp, gender, hair_idx); }
                 if (pr & PSP_CTRL_RIGHT) { hair_idx = (hair_idx % 7) + 1; load_hair_pack(&cp, gender, hair_idx); }
-            } else {
+            } else if (edit_row <= 6) {
                 int ti = edit_row - 1;
                 if ((pad->Buttons & PSP_CTRL_LEFT) && tune[ti] > 0) tune[ti] -= 2;
                 if ((pad->Buttons & PSP_CTRL_RIGHT) && tune[ti] < 255) tune[ti] += 2;
+            } else if (pr & (PSP_CTRL_CROSS | PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
+                uint32_t seed = g_frame_idx * 1664525u + 1013904223u;
+                if (edit_row == 7) {
+                    hair_idx = (int)((seed >> 8) % 7u) + 1;
+                    load_hair_pack(&cp, gender, hair_idx);
+                    int base = 145 + (int)((seed >> 12) % 105u);
+                    tune[0] = base;
+                    tune[1] = base - 8 - (int)((seed >> 16) % 12u);
+                    tune[2] = base - 16 - (int)((seed >> 20) % 18u);
+                    tune[3] = 45 + (int)((seed >> 4) % 190u);
+                    tune[4] = 35 + (int)((seed >> 9) % 175u);
+                    tune[5] = 30 + (int)((seed >> 14) % 165u);
+                } else {
+                    for (int k = 0; k < 6; ++k) {
+                        seed = seed * 1664525u + 1013904223u;
+                        int d = (int)((seed >> 16) % 25u) - 12;
+                        int nv = tune[k] + d;
+                        tune[k] = (nv < 0) ? 0 : (nv > 255 ? 255 : nv);
+                    }
+                }
             }
             if (pr & (PSP_CTRL_CIRCLE | PSP_CTRL_START)) mode = 0;
         }
@@ -243,9 +263,9 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         }
         if (mode == 0) {
             draw_model(&cp, 292, 60, 431, 238, -0.45f, 0.0f, 4.3f, yaw, 0xFFB8B8B8u, 0xFF909090u, 0);
-            draw_model(&cp, 148, 105, 286, 238, 0.0f, 0.0f, 1.35f, yaw, skin, hair, 1);
+            draw_model(&cp, 148, 105, 286, 238, 0.0f, 0.0f, 1.85f, yaw, skin, hair, 1);
         } else {
-            draw_model(&cp, 292, 56, 464, 236, -0.58f, 0.0f, 1.35f, yaw, skin, hair, 1);
+            draw_model(&cp, 292, 56, 464, 236, -0.58f, 0.0f, 1.85f, yaw, skin, hair, 1);
         }
         char buf[64];
         if (mode == 0) {
@@ -272,10 +292,14 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             dsfont_draw(412.0f, 183.0f, 0.37f, 0xFFE6DCC8u, buf);
             dsfont_draw(36.0f, 253.0f, 0.34f, 0xFFC8B89Eu, "D-Pad: Select Item   X: Select   O: Back   Analog: Rotate");
         } else {
-            for (int i = 0; i < 7; ++i) {
-                int val = (i == 0) ? hair_idx : tune[i - 1];
-                snprintf(buf, sizeof(buf), "%s: %d", kSliders[i], val);
-                dsfont_draw(24.0f, 58.0f + (float)i * 21.0f, 0.40f, (i == edit_row) ? 0xFF70D8FFu : 0xFFE6DCC8u, buf);
+            for (int i = 0; i < 9; ++i) {
+                if (i <= 6) {
+                    int val = (i == 0) ? hair_idx : tune[i - 1];
+                    snprintf(buf, sizeof(buf), "%s: %d", kSliders[i], val);
+                } else {
+                    snprintf(buf, sizeof(buf), "[ %s ]", kSliders[i]);
+                }
+                dsfont_draw(24.0f, 48.0f + (float)i * 19.0f, 0.38f, (i == edit_row) ? 0xFF70D8FFu : 0xFFE6DCC8u, buf);
             }
             dsfont_draw(24.0f, 232.0f, 0.36f, 0xFFE6DCC8u, "O / Start: Done   Analog: Rotate");
         }
