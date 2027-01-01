@@ -12,6 +12,70 @@
 #include "player_profile.h"
 typedef struct { float u, v; uint32_t col; float x, y, z; } MapVert;
 typedef struct { uint32_t off, sz; } PpakEnt;
+typedef struct {
+    uint32_t head_vc, armor_vc, hair_vc;
+    uint8_t *ft, *at, *ht;
+    MapVert *fv, *av, *hv;
+} WorldPlayer;
+static uint32_t wp_abgr(int r, int g, int b) {
+    if (r < 0) r = 0; if (r > 255) r = 255;
+    if (g < 0) g = 0; if (g > 255) g = 255;
+    if (b < 0) b = 0; if (b > 255) b = 255;
+    return 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
+}
+static void wp_load_3chunk(const char *path, uint8_t **tex, MapVert **verts, uint32_t *vc, uint32_t tint) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return;
+    uint32_t h[4]; PpakEnt e[3];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 3u || fread(e, sizeof(PpakEnt), 3, fp) != 3) { fclose(fp); return; }
+    uint8_t *tb = (uint8_t *)memalign(16, e[1].sz);
+    MapVert *vb = e[2].sz ? (MapVert *)memalign(16, e[2].sz) : NULL;
+    int ok = tb && (!e[2].sz || vb);
+    if (ok) { fseek(fp, (long)e[1].off, SEEK_SET); ok = fread(tb, 1, e[1].sz, fp) == e[1].sz; }
+    if (ok && e[2].sz) { fseek(fp, (long)e[2].off, SEEK_SET); ok = fread(vb, 1, e[2].sz, fp) == e[2].sz; }
+    fclose(fp);
+    if (!ok) { free(tb); free(vb); return; }
+    uint32_t n = e[2].sz / (uint32_t)sizeof(MapVert);
+    for (uint32_t i = 0; i < n; ++i) vb[i].col = tint;
+    *tex = tb; *verts = vb; *vc = n;
+}
+static void wp_load(WorldPlayer *wp) {
+    memset(wp, 0, sizeof(*wp));
+    char g = g_player.gender ? 'f' : 'm';
+    int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
+    int hi = (g_player.hair_idx >= 1 && g_player.hair_idx <= 7) ? g_player.hair_idx : 1;
+    uint32_t skin = wp_abgr(g_player.tune[0] ? g_player.tune[0] : 245, g_player.tune[1] ? g_player.tune[1] : 240, g_player.tune[2] ? g_player.tune[2] : 235);
+    uint32_t hair = wp_abgr(g_player.tune[3] ? g_player.tune[3] : 120, g_player.tune[4] ? g_player.tune[4] : 105, g_player.tune[5] ? g_player.tune[5] : 95);
+    char path[48];
+    snprintf(path, sizeof(path), "assets/face_%c.ppak", g);
+    wp_load_3chunk(path, &wp->ft, &wp->fv, &wp->head_vc, skin);
+    snprintf(path, sizeof(path), "assets/class_%c%d.ppak", g, ci);
+    wp_load_3chunk(path, &wp->at, &wp->av, &wp->armor_vc, 0xFFFFFFFFu);
+    snprintf(path, sizeof(path), "assets/hair_%c%d.ppak", g, hi);
+    wp_load_3chunk(path, &wp->ht, &wp->hv, &wp->hair_vc, hair);
+}
+static void wp_draw(const WorldPlayer *wp, float px, float py, float pz, float yaw) {
+    ScePspFVector3 tr = { px, py, pz };
+    sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
+    sceGumTranslate(&tr); sceGumRotateY(yaw + 3.14159265f); sceGumUpdateMatrix();
+    if (wp->head_vc && wp->ft && wp->fv) {
+        sceGuTexImage(0, 256, 256, 256, wp->ft);
+        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->head_vc, 0, wp->fv);
+    }
+    if (wp->armor_vc && wp->at && wp->av) {
+        sceGuTexImage(0, 256, 256, 256, wp->at);
+        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->armor_vc, 0, wp->av);
+    }
+    if (wp->hair_vc && wp->ht && wp->hv) {
+        sceGuEnable(GU_ALPHA_TEST); sceGuAlphaFunc(GU_GREATER, 0x40, 0xFF);
+        sceGuTexImage(0, 256, 256, 256, wp->ht);
+        sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->hair_vc, 0, wp->hv);
+        sceGuDisable(GU_ALPHA_TEST);
+    }
+}
+static void wp_free(WorldPlayer *wp) {
+    free(wp->ft); free(wp->fv); free(wp->at); free(wp->av); free(wp->ht); free(wp->hv);
+}
 typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
 extern unsigned int g_title_list[65536];
 extern MapVert g_quad[2];
@@ -39,7 +103,8 @@ void play_opening_cutscene(void) {
         sceKernelDcacheWritebackAll();
         for (int r = 0; r < 4 && g_active; ++r) {
             sceGuStart(GU_DIRECT, g_title_list);
-            sceGuDisable(GU_DEPTH_TEST);
+            wp_draw(&wp, px, py, pz, yaw);
+        sceGuDisable(GU_DEPTH_TEST);
             sceGuEnable(GU_TEXTURE_2D);
             sceGuTexMode(GU_PSM_5650, 0, 0, 0);
             sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGB);
@@ -76,7 +141,8 @@ static int run_map_block(const char *path) {
     static const char *kClsNames[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
     int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
     float move_spd = 0.28f + (float)g_player.stats[4] * 0.008f;
-    float px = verts[0].x, py = verts[0].y + 2.0f, pz = verts[0].z, yaw = 0.0f;
+    WorldPlayer wp; wp_load(&wp);
+    float px = verts[0].x, py = verts[0].y, pz = verts[0].z, yaw = 0.0f;
     sceKernelDcacheWritebackAll();
     int next_blk = 0;
     SceCtrlData pad; sceCtrlReadBufferPositive(&pad, 1);
@@ -110,8 +176,8 @@ static int run_map_block(const char *path) {
         sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
         sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
         sceGumPerspective(55.0f, 480.0f / 272.0f, 0.3f, 240.0f);
-        ScePspFVector3 eye = { px, py, pz };
-        ScePspFVector3 tgt = { px - sinf(yaw), py - 0.1f, pz - cosf(yaw) };
+        ScePspFVector3 eye = { px + sinf(yaw) * 3.2f, py + 1.75f, pz + cosf(yaw) * 3.2f };
+        ScePspFVector3 tgt = { px - sinf(yaw) * 1.5f, py + 1.35f, pz - cosf(yaw) * 1.5f };
         ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
         sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
         sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix();
@@ -132,7 +198,7 @@ static int run_map_block(const char *path) {
         sceGuFinish(); sceGuSync(0, 0);
         sceDisplayWaitVblankStart(); sceGuSwapBuffers();
     }
-    free(texs); free(batches); free(verts);
+    wp_free(&wp); free(texs); free(batches); free(verts);
     return next_blk;
 }
 void run_tutorial_map(void) {
