@@ -116,10 +116,14 @@ static int wp_snap_ground(const MapVert *verts, uint32_t total_vc, float px, flo
     if (found) *out_y = best_y;
     return found;
 }
-static void wp_draw(const WorldPlayer *wp, float px, float py, float pz, float yaw) {
-    ScePspFVector3 tr = { px, py, pz };
+static void wp_draw(const WorldPlayer *wp, float px, float py, float pz, float yaw, float anim_t, float move_amt) {
+    float breath = sinf(anim_t * 2.2f) * 0.012f * (1.0f - move_amt);
+    float bob = fabsf(sinf(anim_t * 8.5f)) * 0.055f * move_amt;
+    float sway = sinf(anim_t * 4.25f) * 0.045f * move_amt;
+    float lean = -0.09f * move_amt;
+    ScePspFVector3 tr = { px, py + breath + bob, pz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
-    sceGumTranslate(&tr); sceGumRotateY(yaw + 3.14159265f); sceGumUpdateMatrix();
+    sceGumTranslate(&tr); sceGumRotateY(yaw + 3.14159265f + sway); sceGumRotateX(lean); sceGumUpdateMatrix();
     if (wp->head_vc && wp->ft && wp->fv) {
         sceGuTexImage(0, 256, 256, 256, wp->ft);
         sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->head_vc, 0, wp->fv);
@@ -165,7 +169,7 @@ void play_opening_cutscene(void) {
         sceKernelDcacheWritebackAll();
         for (int r = 0; r < 4 && g_active; ++r) {
             sceGuStart(GU_DIRECT, g_title_list);
-            wp_draw(&wp, px, py, pz, yaw);
+            wp_draw(&wp, px, py, pz, yaw, anim_t, move_amt);
         sceGuDisable(GU_DEPTH_TEST);
             sceGuEnable(GU_TEXTURE_2D);
             sceGuTexMode(GU_PSM_5650, 0, 0, 0);
@@ -205,7 +209,7 @@ static int run_map_block(const char *path) {
     float move_spd = 0.28f + (float)g_player.stats[4] * 0.008f;
     WorldPlayer wp; wp_load(&wp);
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
-    float px = verts[0].x, py = verts[0].y, pz = verts[0].z, yaw = 0.0f;
+    float px = verts[0].x, py = verts[0].y, pz = verts[0].z, yaw = 0.0f, anim_t = 0.0f;
     (void)wp_snap_ground(verts, total_vc, px, pz, py + 2.0f, &py);
     sceKernelDcacheWritebackAll();
     int next_blk = 0;
@@ -220,9 +224,13 @@ static int run_map_block(const char *path) {
         if (pad.Buttons & PSP_CTRL_RIGHT) yaw -= 0.04f;
         if (pad.Buttons & PSP_CTRL_LTRIGGER) py -= 0.25f;
         if (pad.Buttons & PSP_CTRL_RTRIGGER) py += 0.25f;
+        anim_t += 1.0f / 60.0f;
         float ax = ((float)pad.Lx - 128.0f) / 128.0f;
         float ay = ((float)pad.Ly - 128.0f) / 128.0f;
+        float move_amt = 0.0f;
         if (fabsf(ax) > 0.2f || fabsf(ay) > 0.2f) {
+            float mag = sqrtf(ax * ax + ay * ay);
+            move_amt = (mag > 1.0f) ? 1.0f : mag;
             float s = sinf(yaw), c = cosf(yaw);
             px += (ay * s + ax * c) * move_spd;
             pz += (ay * c - ax * s) * move_spd;
