@@ -260,9 +260,10 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
         const float *a = &ab->samples[((hc->first + hf0) * hc->bones + head_bi) * 12u];
         const float *b = &ab->samples[((hc->first + hf1) * hc->bones + head_bi) * 12u];
         ScePspFMatrix4 hm;
-        hm.x.x = a[0] + (b[0] - a[0]) * ha; hm.y.x = a[1] + (b[1] - a[1]) * ha; hm.z.x = a[2]  + (b[2]  - a[2])  * ha; hm.w.x = a[3]  + (b[3]  - a[3])  * ha;
-        hm.x.y = a[4] + (b[4] - a[4]) * ha; hm.y.y = a[5] + (b[5] - a[5]) * ha; hm.z.y = a[6]  + (b[6]  - a[6])  * ha; hm.w.y = a[7]  + (b[7]  - a[7])  * ha;
-        hm.x.z = a[8] + (b[8] - a[8]) * ha; hm.y.z = a[9] + (b[9] - a[9]) * ha; hm.z.z = a[10] + (b[10] - a[10]) * ha; hm.w.z = a[11] + (b[11] - a[11]) * ha;
+        hm.x.x = a[0] + (b[0] - a[0]) * ha; hm.x.y = a[4] + (b[4] - a[4]) * ha; hm.x.z = a[8]  + (b[8]  - a[8])  * ha;
+        hm.y.x = a[1] + (b[1] - a[1]) * ha; hm.y.y = a[5] + (b[5] - a[5]) * ha; hm.y.z = a[9]  + (b[9]  - a[9])  * ha;
+        hm.z.x = a[2] + (b[2] - a[2]) * ha; hm.z.y = a[6] + (b[6] - a[6]) * ha; hm.z.z = a[10] + (b[10] - a[10]) * ha;
+        hm.w.x = a[3] + (b[3] - a[3]) * ha; hm.w.y = a[7] + (b[7] - a[7]) * ha; hm.w.z = a[11] + (b[11] - a[11]) * ha;
         hm.x.w = 0.0f; hm.y.w = 0.0f; hm.z.w = 0.0f; hm.w.w = 1.0f;
         sceGumMultMatrix(&hm);
     }
