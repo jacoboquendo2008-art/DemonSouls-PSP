@@ -100,6 +100,7 @@ int des_engine_init(void) {
     load_des_mesh("assets/map.bin");
     load_des_anim("assets/anim.bin");
     (void)g_anim_clips; (void)g_anim_frames; (void)g_anim_tracks;
+    (void)g_anim_clips; (void)g_anim_frames; (void)g_anim_tracks;
 
     g_fb0  = guGetStaticVramBuffer(DES_BUF_WIDTH, DES_SCR_HEIGHT, GU_PSM_8888);
     g_fb1  = guGetStaticVramBuffer(DES_BUF_WIDTH, DES_SCR_HEIGHT, GU_PSM_8888);
