@@ -53,6 +53,68 @@ static void wp_load(WorldPlayer *wp) {
     wp_load_3chunk(path, &wp->at, &wp->av, &wp->armor_vc, 0xFFFFFFFFu);
     snprintf(path, sizeof(path), "assets/hair_%c%d.ppak", g, hi);
     wp_load_3chunk(path, &wp->ht, &wp->hv, &wp->hair_vc, hair);
+    wp_apply_morph(wp);
+}
+static void wp_apply_morph(WorldPlayer *wp) {
+    if (!wp->fv || !wp->head_vc) return;
+    FILE *fp = fopen("assets/face_morph.ppak", "rb");
+    if (!fp) return;
+    uint32_t h[4]; PpakEnt e[3];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 3u || fread(e, sizeof(PpakEnt), 3, fp) != 3) { fclose(fp); return; }
+    uint32_t meta[2] = { 0u, 0u };
+    fseek(fp, (long)e[0].off, SEEK_SET);
+    if (fread(meta, 4, 2, fp) != 2 || meta[0] != wp->head_vc || meta[1] < 6u) { fclose(fp); return; }
+    float *base = (float *)memalign(16, e[1].sz);
+    float *deltas = (float *)memalign(16, e[2].sz);
+    int ok = base && deltas;
+    if (ok) { fseek(fp, (long)e[1].off, SEEK_SET); ok = fread(base, 1, e[1].sz, fp) == e[1].sz; }
+    if (ok) { fseek(fp, (long)e[2].off, SEEK_SET); ok = fread(deltas, 1, e[2].sz, fp) == e[2].sz; }
+    fclose(fp);
+    if (ok) {
+        uint32_t n = meta[0];
+        for (uint32_t i = 0; i < n; ++i) {
+            float x = base[i * 3u + 0u];
+            float y = base[i * 3u + 1u];
+            float z = base[i * 3u + 2u];
+            for (uint32_t k = 0; k < 6u; ++k) {
+                float w = (float)g_player.morph_w[k] / 100.0f;
+                uint32_t di = (k * n + i) * 3u;
+                x += w * deltas[di + 0u];
+                y += w * deltas[di + 1u];
+                z += w * deltas[di + 2u];
+            }
+            wp->fv[i].x = x; wp->fv[i].y = y; wp->fv[i].z = z;
+        }
+    }
+    free(base); free(deltas);
+}
+static int wp_snap_ground(const MapVert *verts, uint32_t total_vc, float px, float pz, float cur_y, float *out_y) {
+    int found = 0;
+    float best_y = -1e9f;
+    float max_step_y = cur_y + 1.6f;
+    for (uint32_t i = 0; i + 2u < total_vc; i += 3u) {
+        const MapVert *a = &verts[i], *b = &verts[i + 1u], *c = &verts[i + 2u];
+        float minx = a->x < b->x ? (a->x < c->x ? a->x : c->x) : (b->x < c->x ? b->x : c->x);
+        float maxx = a->x > b->x ? (a->x > c->x ? a->x : c->x) : (b->x > c->x ? b->x : c->x);
+        if (px < minx || px > maxx) continue;
+        float minz = a->z < b->z ? (a->z < c->z ? a->z : c->z) : (b->z < c->z ? b->z : c->z);
+        float maxz = a->z > b->z ? (a->z > c->z ? a->z : c->z) : (b->z > c->z ? b->z : c->z);
+        if (pz < minz || pz > maxz) continue;
+        float v0x = c->x - a->x, v0z = c->z - a->z;
+        float v1x = b->x - a->x, v1z = b->z - a->z;
+        float v2x = px - a->x,   v2z = pz - a->z;
+        float denom = v0x * v1z - v1x * v0z;
+        if (fabsf(denom) < 1e-5f) continue;
+        float inv = 1.0f / denom;
+        float u = (v2x * v1z - v1x * v2z) * inv;
+        float v = (v0x * v2z - v2x * v0z) * inv;
+        if (u >= -0.01f && v >= -0.01f && (u + v) <= 1.01f) {
+            float hy = a->y + u * (c->y - a->y) + v * (b->y - a->y);
+            if (hy <= max_step_y && hy > best_y) { best_y = hy; found = 1; }
+        }
+    }
+    if (found) *out_y = best_y;
+    return found;
 }
 static void wp_draw(const WorldPlayer *wp, float px, float py, float pz, float yaw) {
     ScePspFVector3 tr = { px, py, pz };
@@ -142,7 +204,9 @@ static int run_map_block(const char *path) {
     int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
     float move_spd = 0.28f + (float)g_player.stats[4] * 0.008f;
     WorldPlayer wp; wp_load(&wp);
+    uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
     float px = verts[0].x, py = verts[0].y, pz = verts[0].z, yaw = 0.0f;
+    (void)wp_snap_ground(verts, total_vc, px, pz, py + 2.0f, &py);
     sceKernelDcacheWritebackAll();
     int next_blk = 0;
     SceCtrlData pad; sceCtrlReadBufferPositive(&pad, 1);
@@ -162,6 +226,8 @@ static int run_map_block(const char *path) {
             float s = sinf(yaw), c = cosf(yaw);
             px += (ay * s + ax * c) * move_spd;
             pz += (ay * c - ax * s) * move_spd;
+            float gy = py;
+            if (wp_snap_ground(verts, total_vc, px, pz, py, &gy)) py = gy;
         }
         sceGuStart(GU_DIRECT, g_title_list);
         sceGuScissor(0, 0, 480, 272);
