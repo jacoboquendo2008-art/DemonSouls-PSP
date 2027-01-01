@@ -58,7 +58,17 @@ static uint32_t pack_rgb(int r, int g, int b) {
     if (r < 0) r = 0; if (r > 255) r = 255;
     if (g < 0) g = 0; if (g > 255) g = 255;
     if (b < 0) b = 0; if (b > 255) b = 255;
-    return 0xFF000000u | ((uint32_t)b sc, hp->sc, hp->sc }, tr = { -hp->cx, -hp->cy, -hp->cz };
+    return 0xFF000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
+}
+static void draw_model(const HeadMesh *hp, int x0, int y0, int x1, int y1, float ex, float dist, float yaw, uint32_t skin, uint32_t hair) {
+    sceGuScissor(x0, y0, x1, y1);
+    sceGuEnable(GU_DEPTH_TEST); sceGuDepthFunc(GU_GEQUAL); sceGuDepthRange(65535, 0);
+    sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexScale(1.0f, 1.0f);
+    sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
+    sceGumPerspective(34.0f, 480.0f / 272.0f, 0.2f, 25.0f);
+    ScePspFVector3 eye = { ex, 0.0f, dist }, tgt = { ex, 0.0f, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
+    sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
+    ScePspFVector3 sc = { hp->sc, hp->sc, hp->sc }, tr = { -hp->cx, -hp->cy, -hp->cz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
     sceGumRotateY(yaw); sceGumScale(&sc); sceGumTranslate(&tr); sceGumUpdateMatrix();
     if (hp->fvc) {
