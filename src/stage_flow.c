@@ -55,15 +55,15 @@ void play_opening_cutscene(void) {
     sceGuFinish(); sceGuSync(0, 0);
     free(fbufs[0]); free(fbufs[1]); fclose(fp);
 }
-void run_tutorial_map(void) {
-    FILE *fp = fopen("assets/m08_00_00_00.pmap", "rb");
-    if (!fp) return;
+static int run_map_block(const char *path) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return 0;
     uint32_t h[4]; PpakEnt ent[4];
-    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 4u) { fclose(fp); return; }
-    if (fread(ent, sizeof(PpakEnt), 4, fp) != 4) { fclose(fp); return; }
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 4u) { fclose(fp); return 0; }
+    if (fread(ent, sizeof(PpakEnt), 4, fp) != 4) { fclose(fp); return 0; }
     uint32_t meta[2] = { 0u, 0u };
     fseek(fp, (long)ent[0].off, SEEK_SET);
-    if (fread(meta, 4, 2, fp) != 2) { fclose(fp); return; }
+    if (fread(meta, 4, 2, fp) != 2) { fclose(fp); return 0; }
     uint8_t  *texs    = ent[1].sz ? (uint8_t  *)memalign(16, ent[1].sz) : NULL;
     MapBatch *batches = ent[2].sz ? (MapBatch *)memalign(16, ent[2].sz) : NULL;
     MapVert  *verts   = ent[3].sz ? (MapVert  *)memalign(16, ent[3].sz) : NULL;
@@ -72,16 +72,20 @@ void run_tutorial_map(void) {
     if (ok) { fseek(fp, (long)ent[2].off, SEEK_SET); ok = fread(batches, 1, ent[2].sz, fp) == ent[2].sz; }
     if (ok) { fseek(fp, (long)ent[3].off, SEEK_SET); ok = fread(verts, 1, ent[3].sz, fp) == ent[3].sz; }
     fclose(fp);
-    if (!ok) { free(texs); free(batches); free(verts); return; }
+    if (!ok) { free(texs); free(batches); free(verts); return 0; }
     static const char *kClsNames[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
     int ci = (g_player.cls_idx >= 0 && g_player.cls_idx < 10) ? g_player.cls_idx : 0;
     float move_spd = 0.28f + (float)g_player.stats[4] * 0.008f;
     float px = verts[0].x, py = verts[0].y + 2.0f, pz = verts[0].z, yaw = 0.0f;
     sceKernelDcacheWritebackAll();
-    SceCtrlData pad;
+    int next_blk = 0;
+    SceCtrlData pad; sceCtrlReadBufferPositive(&pad, 1);
+    uint32_t prev = pad.Buttons;
     while (g_active) {
         sceCtrlReadBufferPositive(&pad, 1);
-        if (pad.Buttons & PSP_CTRL_START) break;
+        uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
+        if (pr & PSP_CTRL_START) break;
+        if (pr & PSP_CTRL_SELECT) { next_blk = 1; break; }
         if (pad.Buttons & PSP_CTRL_LEFT)  yaw += 0.04f;
         if (pad.Buttons & PSP_CTRL_RIGHT) yaw -= 0.04f;
         if (pad.Buttons & PSP_CTRL_LTRIGGER) py -= 0.25f;
@@ -129,4 +133,13 @@ void run_tutorial_map(void) {
         sceDisplayWaitVblankStart(); sceGuSwapBuffers();
     }
     free(texs); free(batches); free(verts);
+    return next_blk;
+}
+void run_tutorial_map(void) {
+    int blk = 0;
+    while (g_active) {
+        const char *p = blk ? "assets/m08_01_00_00.pmap" : "assets/m08_00_00_00.pmap";
+        if (!run_map_block(p)) break;
+        blk = !blk;
+    }
 }
