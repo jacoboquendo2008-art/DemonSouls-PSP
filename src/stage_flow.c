@@ -66,14 +66,8 @@ static void anim_sample_root(const AnimBank *ab, uint32_t cid, float t, float *o
     uint32_t fi = (uint32_t)(u * (float)c->count);
     if (fi >= c->count) fi = c->count - 1u;
     uint32_t bi = (c->bones > 1u) ? 1u : 0u;
-    const float *smp = &ab->samples[((c->first + fi) * c->bones + bi) * 7u];
-    *oy = smp[1] * 0.08f;
-    float qx = smp[3], qy = smp[4], qz = smp[5], qw = smp[6];
-    float sp = 2.0f * (qw * qx - qz * qy);
-    if (sp > 1.0f) sp = 1.0f;
-    if (sp < -1.0f) sp = -1.0f;
-    *pitch = asinf(sp) * 0.25f;
-    *roll = atan2f(2.0f * (qw * qz + qx * qy), 1.0f - 2.0f * (qx * qx + qz * qz)) * 0.2f;
+    const float *m = &ab->samples[((c->first + fi) * c->bones + bi) * 12u];
+    *oy = m[7] * 0.12f;
 }
 static void wp_load_3chunk(const char *path, uint8_t **tex, MapVert **verts, uint32_t *vc, uint32_t tint) {
     FILE *fp = fopen(path, "rb");
@@ -201,7 +195,25 @@ static void skin_load(SkinnedArmor *sa, char g, int ci) {
 }
 static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t cid, float t) {
     if (!sa->total_vc || !sa->posed) return;
-    (void)ab; (void)cid; (void)t;
+    if (ab && ab->samples && cid < ab->nclips) {
+        const AnimClip *c = &ab->clips[cid];
+        if (c->count && c->bones) {
+            float dur = (c->dur > 0.01f) ? c->dur : 1.0f;
+            uint32_t fi = (uint32_t)((fmodf(t, dur) / dur) * (float)c->count);
+            if (fi >= c->count) fi = c->count - 1u;
+            const float *fr = &ab->samples[(c->first + fi) * c->bones * 12u];
+            for (uint32_t i = 0; i < sa->total_vc; ++i) {
+                const SkinVert *rv = &sa->rest[i];
+                uint32_t bi = (rv->bidx < c->bones) ? rv->bidx : 0u;
+                const float *m = &fr[bi * 12u];
+                float x = rv->x, y = rv->y, z = rv->z;
+                sa->posed[i].x = m[0] * x + m[1] * y + m[2] * z + m[3];
+                sa->posed[i].y = m[4] * x + m[5] * y + m[6] * z + m[7];
+                sa->posed[i].z = m[8] * x + m[9] * y + m[10] * z + m[11];
+            }
+            sceKernelDcacheWritebackAll();
+        }
+    }
     uint32_t off = 0u;
     for (int k = 0; k < 3; ++k) {
         uint32_t cnt = sa->part_vc[k];
