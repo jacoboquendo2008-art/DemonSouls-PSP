@@ -20,6 +20,7 @@ typedef struct {
     uint32_t head_vc, armor_vc, hair_vc;
     uint8_t *ft, *at, *ht;
     MapVert *fv, *av, *hv;
+    SkinnedArmor skin;
 } WorldPlayer;
 extern unsigned int g_title_list[65536];
 extern MapVert g_quad[2];
@@ -122,6 +123,7 @@ static void wp_load(WorldPlayer *wp) {
     wp_load_3chunk(path, &wp->ft, &wp->fv, &wp->head_vc, skin);
     snprintf(path, sizeof(path), "assets/class_%c%d.ppak", g, ci);
     wp_load_3chunk(path, &wp->at, &wp->av, &wp->armor_vc, 0xFFFFFFFFu);
+    skin_load(&wp->skin, g, ci);
     snprintf(path, sizeof(path), "assets/hair_%c%d.ppak", g, hi);
     wp_load_3chunk(path, &wp->ht, &wp->hv, &wp->hair_vc, hair);
     wp_apply_morph(wp);
@@ -152,6 +154,82 @@ static int wp_snap_ground(const MapVert *verts, uint32_t total_vc, float px, flo
     if (found) *out_y = best_y;
     return found;
 }
+typedef struct { float u, v; uint32_t col; float x, y, z; uint32_t bidx; float bw; } SkinVert;
+typedef struct {
+    uint32_t part_vc[3], total_vc;
+    uint8_t *ptex[3];
+    SkinVert *rest;
+    MapVert *posed;
+} SkinnedArmor;
+static void q_rot(const float *q, float x, float y, float z, float *ox, float *oy, float *oz) {
+    float qx = q[0], qy = q[1], qz = q[2], qw = q[3];
+    float tx = 2.0f * (qy * z - qz * y);
+    float ty = 2.0f * (qz * x - qx * z);
+    float tz = 2.0f * (qx * y - qy * x);
+    *ox = x + qw * tx + (qy * tz - qz * ty);
+    *oy = y + qw * ty + (qz * tx - qx * tz);
+    *oz = z + qw * tz + (qx * ty - qy * tx);
+}
+static void skin_load(SkinnedArmor *sa, char g, int ci) {
+    memset(sa, 0, sizeof(*sa));
+    char path[48];
+    snprintf(path, sizeof(path), "assets/skin_%c%d.ppak", g, ci);
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return;
+    uint32_t h[4]; PpakEnt e[5];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 5u || fread(e, sizeof(PpakEnt), 5, fp) != 5) { fclose(fp); return; }
+    fseek(fp, (long)e[0].off, SEEK_SET);
+    if (fread(sa->part_vc, 4, 3, fp) != 3) { fclose(fp); return; }
+    for (int k = 0; k < 3; ++k) {
+        sa->ptex[k] = (uint8_t *)memalign(16, e[k + 1].sz);
+        fseek(fp, (long)e[k + 1].off, SEEK_SET);
+        if (!sa->ptex[k] || fread(sa->ptex[k], 1, e[k + 1].sz, fp) != e[k + 1].sz) { fclose(fp); return; }
+    }
+    uint32_t n = e[4].sz / (uint32_t)sizeof(SkinVert);
+    sa->rest = n ? (SkinVert *)memalign(16, e[4].sz) : NULL;
+    sa->posed = n ? (MapVert *)memalign(16, (size_t)n * sizeof(MapVert)) : NULL;
+    fseek(fp, (long)e[4].off, SEEK_SET);
+    if (sa->rest && sa->posed && fread(sa->rest, 1, e[4].sz, fp) == e[4].sz) {
+        sa->total_vc = n;
+        for (uint32_t i = 0; i < n; ++i) {
+            sa->posed[i] = (MapVert){ sa->rest[i].u, sa->rest[i].v, 0xFFFFFFFFu, sa->rest[i].x, sa->rest[i].y, sa->rest[i].z };
+        }
+    }
+    fclose(fp);
+}
+static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t cid, float t) {
+    if (!sa->total_vc || !sa->posed) return;
+    if (ab && ab->samples && cid < ab->nclips) {
+        const AnimClip *c = &ab->clips[cid];
+        if (c->count && c->bones) {
+            float dur = (c->dur > 0.01f) ? c->dur : 1.0f;
+            uint32_t fi = (uint32_t)((fmodf(t, dur) / dur) * (float)c->count);
+            if (fi >= c->count) fi = c->count - 1u;
+            const float *fr = &ab->samples[(c->first + fi) * c->bones * 7u];
+            for (uint32_t i = 0; i < sa->total_vc; ++i) {
+                const SkinVert *rv = &sa->rest[i];
+                uint32_t bi = (rv->bidx < c->bones) ? rv->bidx : 0u;
+                const float *bn = &fr[bi * 7u];
+                float rx, ry, rz;
+                q_rot(bn + 3, rv->x, rv->y, rv->z, &rx, &ry, &rz);
+                float w = 0.35f;
+                sa->posed[i].x = rv->x + (rx - rv->x) * w;
+                sa->posed[i].y = rv->y + (ry - rv->y) * w;
+                sa->posed[i].z = rv->z + (rz - rv->z) * w;
+            }
+            sceKernelDcacheWritebackAll();
+        }
+    }
+    uint32_t off = 0u;
+    for (int k = 0; k < 3; ++k) {
+        uint32_t cnt = sa->part_vc[k];
+        if (cnt && sa->ptex[k] && off + cnt <= sa->total_vc) {
+            sceGuTexImage(0, 128, 128, 128, sa->ptex[k]);
+            sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cnt, 0, sa->posed + off);
+        }
+        off += cnt;
+    }
+}
 static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, float px, float py, float pz, float yaw, float anim_t, float move_amt) {
     float roy = 0.0f, rpitch = 0.0f, rroll = 0.0f;
     anim_sample_root(ab, cid, anim_t, &roy, &rpitch, &rroll);
@@ -166,7 +244,9 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
         sceGuTexImage(0, 256, 256, 256, wp->ft);
         sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->head_vc, 0, wp->fv);
     }
-    if (wp->armor_vc && wp->at && wp->av) {
+    if (wp->skin.total_vc) {
+        skin_pose_and_draw((SkinnedArmor *)&wp->skin, ab, cid, anim_t);
+    } else if (wp->armor_vc && wp->at && wp->av) {
         sceGuTexImage(0, 256, 256, 256, wp->at);
         sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->armor_vc, 0, wp->av);
     }
@@ -178,7 +258,7 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
     }
 }
 static void wp_free(WorldPlayer *wp) {
-    free(wp->ft); free(wp->fv); free(wp->at); free(wp->av); free(wp->ht); free(wp->hv);
+    free(wp->ft); free(wp->fv); free(wp->at); free(wp->av); free(wp->ht); free(wp->hv); free(wp->skin.ptex[0]); free(wp->skin.ptex[1]); free(wp->skin.ptex[2]); free(wp->skin.rest); free(wp->skin.posed);
 }
 void play_opening_cutscene(void) {
     FILE *fp = fopen("assets/opening.pvid", "rb");
