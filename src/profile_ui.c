@@ -3,6 +3,7 @@
 #include <pspctrl.h>
 #include <pspdisplay.h>
 #include <pspgu.h>
+#include <psputility.h>
 #include <pspgum.h>
 #include <malloc.h>
 #include <stdio.h>
@@ -89,6 +90,62 @@ static void draw_model(const CharPack *cp, int x0, int y0, int x1, int y1, float
     if (cp->hair_vc && cp->ht && cp->hv) { sceGuColor(hair); sceGuTexImage(0, 256, 256, 256, cp->ht); sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)cp->hair_vc, 0, cp->hv); }
     sceGuColor(0xFFFFFFFFu); sceGuScissor(0, 0, 480, 272); sceGuDisable(GU_DEPTH_TEST);
 }
+static void open_psp_osk(char name_buf[17], SceCtrlData *pad, uint32_t *prev) {
+    unsigned short desc[16] = { 'C','h','a','r','a','c','t','e','r',' ','N','a','m','e', 0 };
+    unsigned short intext[17];
+    unsigned short outtext[17];
+    memset(intext, 0, sizeof(intext));
+    memset(outtext, 0, sizeof(outtext));
+    for (int i = 0; i < 16 && name_buf[i]; ++i) intext[i] = (unsigned short)(unsigned char)name_buf[i];
+    SceUtilityOskData data;
+    memset(&data, 0, sizeof(data));
+    data.language = PSP_UTILITY_OSK_LANGUAGE_ENGLISH;
+    data.lines = 1;
+    data.unk_24 = 1;
+    data.inputtype = PSP_UTILITY_OSK_INPUTTYPE_ALL;
+    data.desc = desc;
+    data.intext = intext;
+    data.outtextlength = 16;
+    data.outtextlimit = 16;
+    data.outtext = outtext;
+    SceUtilityOskParams params;
+    memset(&params, 0, sizeof(params));
+    params.base.size = sizeof(params);
+    params.base.language = PSP_SYSTEMPARAM_LANGUAGE_ENGLISH;
+    params.base.buttonSwap = PSP_UTILITY_ACCEPT_CROSS;
+    params.base.graphicsThread = 17;
+    params.base.accessThread = 19;
+    params.base.fontThread = 18;
+    params.base.soundThread = 16;
+    params.datacount = 1;
+    params.data = &data;
+    if (sceUtilityOskInitStart(&params) < 0) return;
+    while (g_active) {
+        sceGuStart(GU_DIRECT, g_title_list);
+        sceGuScissor(0, 0, 480, 272);
+        sceGuClearColor(0xFF0E0A0Au);
+        sceGuClear(GU_COLOR_BUFFER_BIT);
+        sceGuFinish();
+        sceGuSync(0, 0);
+        int st = sceUtilityOskGetStatus();
+        if (st == PSP_UTILITY_DIALOG_VISIBLE) sceUtilityOskUpdate(1);
+        else if (st == PSP_UTILITY_DIALOG_QUIT) sceUtilityOskShutdownStart();
+        else if (st == PSP_UTILITY_DIALOG_NONE) break;
+        sceDisplayWaitVblankStart();
+        sceGuSwapBuffers();
+        ++g_frame_idx;
+    }
+    if (data.result == PSP_UTILITY_OSK_RESULT_CHANGED) {
+        int w = 0;
+        for (int i = 0; i < 16 && outtext[i]; ++i) {
+            unsigned short ch = outtext[i];
+            if (ch >= 32u && ch <= 126u) name_buf[w++] = (char)ch;
+        }
+        if (w > 0) name_buf[w] = '\0';
+    }
+    sceCtrlReadBufferPositive(pad, 1);
+    *prev = pad->Buttons;
+}
 int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     uint8_t rows[10][288]; memset(rows, 0, sizeof(rows));
     FILE *cf = fopen("assets/classes.bin", "rb");
@@ -103,6 +160,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     dsfont_load("assets/dsfont.bin");
     CharPack cp; memset(&cp, 0, sizeof(cp));
     int mode = 0, row = 0, name_idx = 0, gender = 1, cls = 1, hair_idx = 1, edit_row = 0, ok = 0;
+    char custom_name[17] = "Slayer";
     int tune[6] = { 215, 195, 180, 90, 75, 65 };
     float yaw = 0.0f;
     load_gender_pack(&cp, gender); load_class_pack(&cp, gender, cls); load_hair_pack(&cp, gender, hair_idx); load_hair_pack(&cp, gender, hair_idx);
@@ -114,13 +172,14 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         if (mode == 0) {
             if (pr & PSP_CTRL_UP) row = (row + 4) % 5;
             if (pr & PSP_CTRL_DOWN) row = (row + 1) % 5;
-            if (row == 0 && (pr & PSP_CTRL_LEFT)) name_idx = (name_idx + 5) % 6;
-            if (row == 0 && (pr & PSP_CTRL_RIGHT)) name_idx = (name_idx + 1) % 6;
+            if (row == 0 && (pr & PSP_CTRL_LEFT)) { name_idx = (name_idx + 5) % 6; snprintf(custom_name, sizeof(custom_name), "%s", custom_name); }
+            if (row == 0 && (pr & PSP_CTRL_RIGHT)) { name_idx = (name_idx + 1) % 6; snprintf(custom_name, sizeof(custom_name), "%s", custom_name); }
             if (row == 1 && (pr & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT))) { gender = !gender; load_gender_pack(&cp, gender); load_class_pack(&cp, gender, cls); load_hair_pack(&cp, gender, hair_idx); }
             if (row == 2 && (pr & PSP_CTRL_LEFT)) { cls = (cls + 9) % 10; load_class_pack(&cp, gender, cls); }
             if (row == 2 && (pr & PSP_CTRL_RIGHT)) { cls = (cls + 1) % 10; load_class_pack(&cp, gender, cls); }
             if (pr & PSP_CTRL_CIRCLE) { ok = 0; break; }
-            if (pr & (PSP_CTRL_CROSS | PSP_CTRL_START)) { if (row == 3) { mode = 1; continue; } if (row == 4 || (pr & PSP_CTRL_START)) { ok = 1; break; } }
+            if (pr & (PSP_CTRL_CROSS | PSP_CTRL_START)) { if (row == 0 && (pr & PSP_CTRL_CROSS)) { open_psp_osk(custom_name, pad, prev); continue; }
+                if (row == 3) { mode = 1; continue; } if (row == 4 || (pr & PSP_CTRL_START)) { ok = 1; break; } }
         } else {
             if (pr & PSP_CTRL_UP) edit_row = (edit_row + 6) % 7;
             if (pr & PSP_CTRL_DOWN) edit_row = (edit_row + 1) % 7;
@@ -162,7 +221,7 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
             dsfont_draw(54.0f, 75.0f, 0.38f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Gender");
             dsfont_draw(54.0f, 90.0f, 0.38f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Class");
             dsfont_draw(54.0f, 105.0f, 0.34f, (row == 3) ? 0xFF70D8FFu : 0xFFE6DCC8u, "Edit Appearance");
-            dsfont_draw(194.0f, 60.0f, 0.38f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, kNames[name_idx]);
+            dsfont_draw(194.0f, 60.0f, 0.38f, (row == 0) ? 0xFF70D8FFu : 0xFFE6DCC8u, custom_name);
             dsfont_draw(194.0f, 75.0f, 0.38f, (row == 1) ? 0xFF70D8FFu : 0xFFE6DCC8u, gender ? "Female" : "Male");
             dsfont_draw(194.0f, 90.0f, 0.38f, (row == 2) ? 0xFF70D8FFu : 0xFFE6DCC8u, kClasses[cls]);
             dsfont_draw(86.0f, 226.0f, 0.44f, (row == 4) ? 0xFF70D8FFu : 0xFFE6DCC8u, "OK");
