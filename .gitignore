@@ -1,0 +1,16 @@
+raw/
+PS3_GAME/
+*.iso
+*.bin
+*.bnd
+*.dcx
+*.hkx
+*.flv
+*.tpf
+*.pmap
+*.pmsh
+*.panm
+*.pcm
+EBOOT.PBP
+*.o
+*.elf
