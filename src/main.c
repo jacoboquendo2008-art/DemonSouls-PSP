@@ -3,6 +3,7 @@
 #include <pspctrl.h>
 #include <pspdisplay.h>
 #include <pspgu.h>
+#include <pspgum.h>
 #include <pspaudio.h>
 #include <malloc.h>
 #include <stdio.h>
@@ -125,10 +126,75 @@ static void draw_solid_rect(float x, float y, float w, float h, uint32_t col) {
     sceGuEnable(GU_TEXTURE_2D);
 }
 
+typedef struct {
+    uint32_t face_vc;
+    uint32_t hair_vc;
+    uint8_t *face_tex;
+    uint8_t *hair_tex;
+    TitleVert *face_verts;
+    TitleVert *hair_verts;
+    float cx, cy, cz;
+    float scale;
+} HeadPreview;
+
+static int load_head_preview(HeadPreview *hp, const char *path) {
+    memset(hp, 0, sizeof(*hp));
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+    uint32_t hdr[4];
+    if (fread(hdr, sizeof(uint32_t), 4, fp) != 4 || hdr[0] != 0x48534544u) {
+        fclose(fp);
+        return -1;
+    }
+    const size_t tbytes = 256u * 256u * 4u;
+    hp->face_vc = hdr[1];
+    hp->hair_vc = hdr[2];
+    hp->face_tex = (uint8_t *)memalign(16, tbytes);
+    hp->hair_tex = (uint8_t *)memalign(16, tbytes);
+    hp->face_verts = hp->face_vc ? (TitleVert *)memalign(16, (size_t)hp->face_vc * sizeof(TitleVert)) : NULL;
+    hp->hair_verts = hp->hair_vc ? (TitleVert *)memalign(16, (size_t)hp->hair_vc * sizeof(TitleVert)) : NULL;
+    int ok = hp->face_tex && hp->hair_tex &&
+        fread(hp->face_tex, 1, tbytes, fp) == tbytes &&
+        fread(hp->hair_tex, 1, tbytes, fp) == tbytes &&
+        (!hp->face_vc || (hp->face_verts && fread(hp->face_verts, sizeof(TitleVert), hp->face_vc, fp) == hp->face_vc)) &&
+        (!hp->hair_vc || (hp->hair_verts && fread(hp->hair_verts, sizeof(TitleVert), hp->hair_vc, fp) == hp->hair_vc));
+    fclose(fp);
+    if (!ok) {
+        free(hp->face_tex); free(hp->hair_tex);
+        free(hp->face_verts); free(hp->hair_verts);
+        memset(hp, 0, sizeof(*hp));
+        return -1;
+    }
+    float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f, minz = 1e9f, maxz = -1e9f;
+    for (uint32_t i = 0; i != hp->face_vc; ++i) {
+        TitleVert *v = &hp->face_verts[i];
+        if (v->x < minx) minx = v->x; if (v->x > maxx) maxx = v->x;
+        if (v->y < miny) miny = v->y; if (v->y > maxy) maxy = v->y;
+        if (v->z < minz) minz = v->z; if (v->z > maxz) maxz = v->z;
+    }
+    hp->cx = 0.5f * (minx + maxx);
+    hp->cy = 0.5f * (miny + maxy);
+    hp->cz = 0.5f * (minz + maxz);
+    float span = maxy - miny;
+    hp->scale = (span > 0.001f) ? (1.25f / span) : 1.0f;
+    sceKernelDcacheWritebackAll();
+    return 0;
+}
+
+static void free_head_preview(HeadPreview *hp) {
+    free(hp->face_tex);
+    free(hp->hair_tex);
+    free(hp->face_verts);
+    free(hp->hair_verts);
+    memset(hp, 0, sizeof(*hp));
+}
+
 static int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     uint8_t *base = load_rgba_512("assets/edit_app_base.rgba");
+    HeadPreview hp;
+    int has_head = (load_head_preview(&hp, "assets/head_preview.bin") == 0);
     int vals[7] = { 72, 52, 8, 92, 78, 56, 50 };
-    int sel = 1; /* Start on Pigment row */
+    int sel = 1;
     float head_yaw = 0.0f;
     int confirmed = 0;
 
@@ -145,45 +211,50 @@ static int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         if (pressed & PSP_CTRL_START)  { confirmed = 1; break; }
 
         float ax = ((float)pad->Lx - 128.0f) / 128.0f;
-        if (ax > 0.2f || ax < -0.2f) head_yaw += ax * 0.05f;
+        if (ax > 0.2f || ax < -0.2f) head_yaw += ax * 0.06f;
 
         g_quad[0] = (TitleVert){ 0.0f,   0.0f,   0xFFFFFFFFu, 0.0f,   0.0f,   0.0f };
         g_quad[1] = (TitleVert){ 480.0f, 272.0f, 0xFFFFFFFFu, 480.0f, 272.0f, 0.0f };
         sceKernelDcacheWritebackAll();
 
         sceGuStart(GU_DIRECT, g_title_list);
+        sceGuScissor(0, 0, 480, 272);
+        sceGuDisable(GU_DEPTH_TEST);
+        sceGuTexScale(1.0f, 1.0f);
+        sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
         sceGuClearColor(0xFF0E0A0Au);
-        sceGuClear(GU_COLOR_BUFFER_BIT);
+        sceGuClearDepth(0);
+        sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
         if (base) {
             sceGuTexImage(0, 512, 512, 512, base);
             sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
         }
 
-        /* Crimson active-row highlight */
         float ry = 60.0f + (float)sel * 26.0f;
         draw_solid_rect(90.0f, ry, 106.0f, 16.0f, 0xA83214E6u);
 
-        /* 7 live slider tick markers */
         for (int i = 0; i != 7; ++i) {
             float sy = 60.0f + (float)i * 26.0f + 1.0f;
             float sx = 204.0f + ((float)vals[i] / 100.0f) * 118.0f;
             draw_solid_rect(sx, sy, 4.0f, 9.0f, (i == sel) ? 0xFF70D8FFu : 0xFFC8B48Cu);
         }
 
-        /* Live skin-tinted preview block inside right viewport (rotates X with analog stick) */
-        uint32_t r = (uint32_t)(115 + vals[1] + (vals[4] - 50) / 2);
-        uint32_t g = (uint32_t)(95 + vals[1] - (vals[6] - 50) / 3);
-        uint32_t b = (uint32_t)(72 + (vals[2] - 50) / 2 + vals[1] / 2);
-        if (r > 255u) r = 255u;
-        if (g > 255u) g = 255u;
-        if (b > 255u) b = 255u;
-        uint32_t skin_col = 0xFF000000u | (b << 16) | (g << 8) | r;
-        float cx = 399.0f + (head_yaw * 6.0f);
-        if (cx < 375.0f) cx = 375.0f;
-        if (cx > 423.0f) cx = 423.0f;
-        draw_solid_rect(cx - 28.0f, 68.0f, 56.0f, 52.0f, 0xFF1E1A98u); /* hair */
-        draw_solid_rect(cx - 20.0f, 84.0f, 40.0f, 50.0f, skin_col);    /* face */
-        draw_solid_rect(cx - 32.0f, 140.0f, 64.0f, 58.0f, skin_col);   /* shoulders */
+        if (has_head) {
+            uint32_t r = (uint32_t)(135 + vals[1] + (vals[4] - 50) / 2);
+            uint32_t g = (uint32_t)(120 + vals[1] - (vals[6] - 50) / 3);
+            uint32_t b = (uint32_t)(100 + (vals[2] - 50) / 2 + vals[1] / 2);
+            if (r > 255u) r = 255u;
+            if (g > 255u) g = 255u;
+            if (b > 255u) b = 255u;
+            uint32_t skin_tint = 0xFF000000u | (b  0u) {
+                sceGuColor(0xFFFFFFFFu);
+                sceGuTexImage(0, 256, 256, 256, hp.hair_tex);
+                sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)hp.hair_vc, 0, hp.hair_verts);
+            }
+            sceGuColor(0xFFFFFFFFu);
+            sceGuScissor(0, 0, 480, 272);
+            sceGuDisable(GU_DEPTH_TEST);
+        }
 
         sceGuFinish();
         sceGuSync(0, 0);
@@ -191,6 +262,7 @@ static int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         sceGuSwapBuffers();
     }
 
+    free_head_preview(&hp);
     free(base);
     return confirmed;
 }
