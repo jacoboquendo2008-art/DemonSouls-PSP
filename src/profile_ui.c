@@ -19,6 +19,58 @@ extern uint32_t g_frame_idx;
 extern uint8_t *load_rgba_512(const char *path);
 extern int dsfont_load(const char *path);
 extern void dsfont_draw(float x, float y, float scale, uint32_t col, const char *s);
+typedef struct { float dx, dy, dw, dh, u0, v0, u1, v1; uint32_t page; } UiWidget;
+typedef struct { uint32_t count; UiWidget *items; uint8_t *atlas; } UiPack;
+static UiVert __attribute__((aligned(16))) g_ui_batch[256];
+static int load_ui_pack(UiPack *up, const char *path) {
+    memset(up, 0, sizeof(*up));
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+    uint32_t h[4]; PpakEntry e[2];
+    if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 2u || fread(e, sizeof(PpakEntry), 2, fp) != 2) { fclose(fp); return -1; }
+    uint32_t cnt = e[0].sz / (uint32_t)sizeof(UiWidget);
+    UiWidget *items = cnt ? (UiWidget *)memalign(16, e[0].sz) : NULL;
+    uint8_t *atlas = (uint8_t *)memalign(16, e[1].sz);
+    int ok = items && atlas;
+    if (ok) { fseek(fp, (long)e[0].off, SEEK_SET); ok = fread(items, 1, e[0].sz, fp) == e[0].sz; }
+    if (ok) { fseek(fp, (long)e[1].off, SEEK_SET); ok = fread(atlas, 1, e[1].sz, fp) == e[1].sz; }
+    fclose(fp);
+    if (!ok) { free(items); free(atlas); return -1; }
+    up->count = cnt; up->items = items; up->atlas = atlas;
+    sceKernelDcacheWritebackAll();
+    return 0;
+}
+static void draw_ui_page(const UiPack *up, uint32_t page, int focus_row, int is_edit, const int tune[6], int hair_idx) {
+    if (!up->atlas || !up->items) return;
+    int n = 0;
+    float focus_y = is_edit ? (48.0f + (float)focus_row * 19.0f) : ((focus_row == 4) ? 224.0f : (59.0f + (float)focus_row * 15.0f));
+    const UiWidget *thumb_ref = NULL;
+    for (uint32_t i = 0; i < up->count && n + 2 <= 256; ++i) {
+        const UiWidget *w = &up->items[i];
+        if (w->page != page) continue;
+        if (is_edit && !thumb_ref && w->dw >= 4.0f && w->dw <= 20.0f && w->dh >= 4.0f && w->dh <= 20.0f) thumb_ref = w;
+        uint32_t col = 0xFFFFFFFFu;
+        if (w->dx < 160.0f && w->dw > 40.0f && w->dy <= focus_y + 6.0f && (w->dy + w->dh) >= focus_y) col = 0xFFFFE29Cu;
+        g_ui_batch[n++] = (UiVert){ w->u0, w->v0, col, w->dx, w->dy, 0.0f };
+        g_ui_batch[n++] = (UiVert){ w->u1, w->v1, col, w->dx + w->dw, w->dy + w->dh, 0.0f };
+    }
+    if (is_edit && thumb_ref) {
+        for (int r = 0; r < 7 && n + 2 <= 256; ++r) {
+            float frac = (r == 0) ? ((float)(hair_idx - 1) / 6.0f) : ((float)tune[r - 1] / 255.0f);
+            float tx = 142.0f + frac * 116.0f;
+            float ty = 50.0f + (float)r * 19.0f;
+            uint32_t col = (r == focus_row) ? 0xFF70D8FFu : 0xFFE6DCC8u;
+            g_ui_batch[n++] = (UiVert){ thumb_ref->u0, thumb_ref->v0, col, tx, ty, 0.0f };
+            g_ui_batch[n++] = (UiVert){ thumb_ref->u1, thumb_ref->v1, col, tx + 8.0f, ty + 11.0f, 0.0f };
+        }
+    }
+    if (!n) return;
+    sceKernelDcacheWritebackAll();
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    sceGuTexImage(0, 512, 512, 512, up->atlas);
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, n, 0, g_ui_batch);
+}
 static int read_ppak(const char *path, uint32_t meta[2], uint8_t **tex, UiVert **verts, uint32_t *out_vc) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return -1;
@@ -189,8 +241,10 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
     static const char *kClasses[10] = { "Soldier", "Knight", "Hunter", "Priest", "Magician", "Wanderer", "Barbarian", "Thief", "Temple Knight", "Royalty" };
     static const char *kNames[6] = { "Slayer", "Ostrava", "Biorr", "Yuria", "Freke", "Selen" };
     static const char *kSliders[9] = { "Hair Style", "Skin Red", "Skin Green", "Skin Blue", "Hair Red", "Hair Green", "Hair Blue", "Randomize", "Similar Face" };
-    uint8_t *pg_prof = load_rgba_512("assets/cc_page_profile.rgba");
-    uint8_t *pg_edit = load_rgba_512("assets/cc_page_faceedit.rgba");
+    UiPack uip;
+    int has_ui = (load_ui_pack(&uip, "assets/create_ui.ppak") == 0);
+    uint8_t *pg_prof = has_ui ? NULL : load_rgba_512("assets/cc_page_profile.rgba");
+    uint8_t *pg_edit = has_ui ? NULL : load_rgba_512("assets/cc_page_faceedit.rgba");
     dsfont_load("assets/dsfont.bin");
     CharPack cp; memset(&cp, 0, sizeof(cp));
     int mode = 0, row = 0, name_idx = 0, gender = 1, cls = 1, hair_idx = 1, edit_row = 0, ok = 0;
@@ -255,7 +309,9 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         sceGuScissor(0, 0, 480, 272); sceGuDisable(GU_DEPTH_TEST);
         sceGuClearColor(0xFF0E0A0Au); sceGuClearDepth(0);
         sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
-        if (bg) {
+        if (has_ui) {
+            draw_ui_page(&uip, (uint32_t)mode, mode ? edit_row : row, mode, tune, hair_idx);
+        } else if (bg) {
             g_quad[0] = (UiVert){ 0.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f };
             g_quad[1] = (UiVert){ 480.0f, 272.0f, 0xFFFFFFFFu, 480.0f, 272.0f, 0.0f };
             sceGuTexImage(0, 512, 512, 512, bg);
@@ -307,6 +363,6 @@ int run_char_creation(SceCtrlData *pad, uint32_t *prev) {
         sceDisplayWaitVblankStart(); sceGuSwapBuffers(); ++g_frame_idx;
     }
     free(cp.ft); free(cp.fv); free(cp.bt); free(cp.at); free(cp.ht); free(cp.bv); free(cp.av); free(cp.hv);
-    free(pg_prof); free(pg_edit);
+    free(uip.items); free(uip.atlas); free(pg_prof); free(pg_edit);
     return ok;
 }
