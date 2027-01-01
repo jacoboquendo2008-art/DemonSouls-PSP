@@ -10,12 +10,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include "player_profile.h"
-extern void dsfont_draw(float x, float y, float scale, uint32_t col, const char *s);
 typedef struct { float u, v; uint32_t col; float x, y, z; } MapVert;
 typedef struct { uint32_t off, sz; } PpakEnt;
+typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
 extern unsigned int g_title_list[65536];
 extern MapVert g_quad[2];
 extern volatile int g_active;
+extern void dsfont_draw(float x, float y, float scale, uint32_t col, const char *s);
 void play_opening_cutscene(void) {
     FILE *fp = fopen("assets/opening.pvid", "rb");
     if (!fp) return;
@@ -44,15 +45,7 @@ void play_opening_cutscene(void) {
             sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGB);
             sceGuTexImage(0, 256, 256, 256, fbuf);
             sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, g_quad);
-            sceGuDisable(GU_DEPTH_TEST);
-        char hbuf[96];
-        snprintf(hbuf, sizeof(hbuf), "%s  |  %s  SL %d", g_player.name[0] ? g_player.name : "Slayer", kClsNames[ci], g_player.soul_level);
-        dsfont_draw(12.0f, 8.0f, 0.36f, 0xFFE6DCC8u, hbuf);
-        snprintf(hbuf, sizeof(hbuf), "HP %d/%d  MP %d/%d  ST %d/%d", g_player.hp, g_player.max_hp, g_player.mp, g_player.max_mp, g_player.st, g_player.max_st);
-        dsfont_draw(12.0f, 22.0f, 0.34f, 0xFF8EB6CCu, hbuf);
-        snprintf(hbuf, sizeof(hbuf), "R:%ld  L:%ld", (long)g_player.wep_r, (long)g_player.wep_l);
-        dsfont_draw(12.0f, 252.0f, 0.33f, 0xFFC8B89Eu, hbuf);
-        sceGuFinish(); sceGuSync(0, 0);
+            sceGuFinish(); sceGuSync(0, 0);
             sceDisplayWaitVblankStart(); sceGuSwapBuffers();
         }
     }
@@ -62,7 +55,6 @@ void play_opening_cutscene(void) {
     sceGuFinish(); sceGuSync(0, 0);
     free(fbufs[0]); free(fbufs[1]); fclose(fp);
 }
-typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
 void run_tutorial_map(void) {
     FILE *fp = fopen("assets/m08_00_00_00.pmap", "rb");
     if (!fp) return;
