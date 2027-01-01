@@ -160,7 +160,7 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
     float lean = -0.09f * move_amt + rpitch;
     ScePspFVector3 tr = { px, py + breath + bob + roy, pz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
-    sceGumTranslate(&tr); sceGumRotateY(yaw + 3.14159265f + sway); sceGumRotateX(lean); sceGumRotateZ(rroll); sceGumUpdateMatrix();
+    sceGumTranslate(&tr); sceGumRotateY(yaw + sway); sceGumRotateX(lean); sceGumRotateZ(rroll); sceGumUpdateMatrix();
     if (wp->head_vc && wp->ft && wp->fv) {
         sceGuTexImage(0, 256, 256, 256, wp->ft);
         sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->head_vc, 0, wp->fv);
@@ -241,7 +241,10 @@ static int run_map_block(const char *path) {
     AnimBank ab; anim_load(&ab, "assets/c0000_anim.ppak");
     WorldPlayer wp; wp_load(&wp);
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
-    float px = verts[0].x, py = verts[0].y, pz = verts[0].z, yaw = 0.0f, anim_t = 0.0f, act_timer = 0.0f;
+    float px = verts[0].x, py = verts[0].y, pz = verts[0].z;
+    float char_yaw = 0.0f, cam_yaw = 0.0f, cam_pitch = 0.22f, anim_t = 0.0f, act_timer = 0.0f;
+    float lock_x = px, lock_y = py + 1.3f, lock_z = pz - 8.0f;
+    int locked = 0, blocking = 0;
     uint32_t act_clip = 0u;
     (void)wp_snap_ground(verts, total_vc, px, pz, py + 2.0f, &py);
     sceKernelDcacheWritebackAll();
@@ -254,12 +257,29 @@ static int run_map_block(const char *path) {
         if (pr & PSP_CTRL_START) break;
         if (pr & PSP_CTRL_SELECT) { next_blk = 1; break; }
         if ((pr & PSP_CTRL_CIRCLE) && ab.nclips > 2u) { act_clip = 2u; act_timer = ab.clips[2].dur; }
-        else if ((pr & PSP_CTRL_CROSS) && ab.nclips > 4u) { act_clip = 4u; act_timer = ab.clips[4].dur; }
+        if ((pr & PSP_CTRL_RTRIGGER) && act_timer <= 0.0f) {
+            act_clip = 4u;
+            act_timer = (ab.nclips > 4u && ab.clips[4].dur > 0.05f) ? ab.clips[4].dur : 0.45f;
+            if (g_player.st >= 12) g_player.st -= 12;
+        }
+        if (pr & PSP_CTRL_LTRIGGER) {
+            locked = !locked;
+            if (locked) { lock_x = px - sinf(cam_yaw) * 8.0f; lock_y = py + 1.3f; lock_z = pz - cosf(cam_yaw) * 8.0f; }
+        }
+        blocking = (pad.Buttons & PSP_CTRL_LTRIGGER) ? 1 : 0;
+        if (!blocking && g_player.st < g_player.max_st) g_player.st += 1;
         if (act_timer > 0.0f) { act_timer -= 1.0f / 60.0f; if (act_timer <= 0.0f) act_clip = 0u; }
-        if (pad.Buttons & PSP_CTRL_LEFT)  yaw += 0.04f;
-        if (pad.Buttons & PSP_CTRL_RIGHT) yaw -= 0.04f;
-        if (pad.Buttons & PSP_CTRL_LTRIGGER) py -= 0.25f;
-        if (pad.Buttons & PSP_CTRL_RTRIGGER) py += 0.25f;
+        if (locked) {
+            cam_yaw = atan2f(px - lock_x, pz - lock_z);
+            char_yaw = cam_yaw;
+        } else {
+            if (pad.Buttons & PSP_CTRL_LEFT)  cam_yaw += 0.045f;
+            if (pad.Buttons & PSP_CTRL_RIGHT) cam_yaw -= 0.045f;
+            if (pad.Buttons & PSP_CTRL_UP)    cam_pitch += 0.03f;
+            if (pad.Buttons & PSP_CTRL_DOWN)  cam_pitch -= 0.03f;
+            if (cam_pitch < -0.45f) cam_pitch = -0.45f;
+            if (cam_pitch >  0.85f) cam_pitch =  0.85f;
+        }
         anim_t += 1.0f / 60.0f;
         float ax = ((float)pad.Lx - 128.0f) / 128.0f;
         float ay = ((float)pad.Ly - 128.0f) / 128.0f;
@@ -267,9 +287,12 @@ static int run_map_block(const char *path) {
         if (fabsf(ax) > 0.2f || fabsf(ay) > 0.2f) {
             float mag = sqrtf(ax * ax + ay * ay);
             move_amt = (mag > 1.0f) ? 1.0f : mag;
-            float s = sinf(yaw), c = cosf(yaw);
-            px += (ay * s + ax * c) * move_spd;
-            pz += (ay * c - ax * s) * move_spd;
+            float spd = blocking ? (move_spd * 0.55f) : move_spd;
+            float s = sinf(cam_yaw), c = cosf(cam_yaw);
+            float dx = (ay * s + ax * c) * spd;
+            float dz = (ay * c - ax * s) * spd;
+            px += dx; pz += dz;
+            if (!locked) char_yaw = atan2f(-dx, -dz);
             float gy = py;
             if (wp_snap_ground(verts, total_vc, px, pz, py, &gy)) py = gy;
         }
@@ -286,8 +309,9 @@ static int run_map_block(const char *path) {
         sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
         sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
         sceGumPerspective(55.0f, 480.0f / 272.0f, 0.3f, 240.0f);
-        ScePspFVector3 eye = { px + sinf(yaw) * 3.2f, py + 1.75f, pz + cosf(yaw) * 3.2f };
-        ScePspFVector3 tgt = { px - sinf(yaw) * 1.5f, py + 1.35f, pz - cosf(yaw) * 1.5f };
+        float cdist = 3.4f * cosf(cam_pitch);
+        ScePspFVector3 eye = { px + sinf(cam_yaw) * cdist, py + 1.35f + 3.4f * sinf(cam_pitch), pz + cosf(cam_yaw) * cdist };
+        ScePspFVector3 tgt = locked ? (ScePspFVector3){ lock_x, lock_y, lock_z } : (ScePspFVector3){ px - sinf(cam_yaw) * 1.2f, py + 1.35f, pz - cosf(cam_yaw) * 1.2f };
         ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
         sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
         sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix();
@@ -298,7 +322,7 @@ static int run_map_block(const char *path) {
             sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)mb->count, 0, verts + mb->first_v);
         }
         uint32_t cur_clip = (act_timer > 0.0f) ? act_clip : ((move_amt > 0.01f) ? 1u : 0u);
-        wp_draw(&wp, &ab, cur_clip, px, py, pz, yaw, anim_t, move_amt);
+        wp_draw(&wp, &ab, cur_clip, px, py, pz, char_yaw, anim_t, blocking ? (move_amt * 0.5f) : move_amt);
         sceGuDisable(GU_DEPTH_TEST);
         char hbuf[96];
         snprintf(hbuf, sizeof(hbuf), "%s  |  %s  SL %d", g_player.name[0] ? g_player.name : "Slayer", kClsNames[ci], g_player.soul_level);
