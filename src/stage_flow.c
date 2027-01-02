@@ -464,6 +464,27 @@ static int run_map_block(const char *path) {
     AnimBank ab; anim_load(&ab, "assets/c0000_anim.ppak");
     HudPack *hud_atlas = hud_load_atlas("assets/hud_ui.ppak");
     WorldPlayer wp; wp_load(&wp);
+    int cur_blk = (strstr(path, "m08_02") != NULL) ? 2 : ((strstr(path, "m08_01") != NULL) ? 1 : 0);
+    static LiveEnt g_ents[128];
+    int g_ent_n = 0, hit_this_swing = 0;
+    {
+        FILE *sfp = fopen("assets/tutorial_spawns.bin", "rb");
+        if (sfp) {
+            uint32_t cnt = 0u;
+            if (fread(&cnt, 4, 1, sfp) == 1) {
+                for (uint32_t i = 0; i < cnt && g_ent_n < 128; ++i) {
+                    TutSpawn ts;
+                    if (fread(&ts, sizeof(ts), 1, sfp) != 1) break;
+                    if ((int)ts.blk == cur_blk) {
+                        int mhp = (ts.id >= 6000u) ? 450 : ((ts.id >= 1000u && ts.kind == 0u) ? 120 : 80);
+                        g_ents[g_ent_n++] = (LiveEnt){ ts.kind, ts.id, ts.x, ts.y, ts.z, mhp, mhp };
+                    }
+                }
+            }
+            fclose(sfp);
+        }
+    }
+
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
     int is_m08_00 = (strstr(path, "m08_00") != NULL);
     float px = is_m08_00 ? -16.02f : verts[0].x;
@@ -526,7 +547,16 @@ static int run_map_block(const char *path) {
         if (pr & PSP_CTRL_START) { sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix(); break; }
         if (pr & PSP_CTRL_SELECT) {
             locked = !locked;
-            if (locked) { lock_x = px - sinf(cam_yaw) * 6.0f; lock_y = py + 1.2f; lock_z = pz - cosf(cam_yaw) * 6.0f; }
+            if (locked) {
+                float best_d2 = 324.0f;
+                lock_x = px - sinf(cam_yaw) * 6.0f; lock_y = py + 1.2f; lock_z = pz - cosf(cam_yaw) * 6.0f;
+                for (int ei = 0; ei < g_ent_n; ++ei) {
+                    if (g_ents[ei].kind != 0u || g_ents[ei].hp <= 0) continue;
+                    float ex = g_ents[ei].x - px, ez = g_ents[ei].z - pz;
+                    float d2 = ex * ex + ez * ez;
+                    if (d2 < best_d2) { best_d2 = d2; lock_x = g_ents[ei].x; lock_y = g_ents[ei].y + 1.2f; lock_z = g_ents[ei].z; }
+                }
+            }
         }
         static float circle_hold = 0.0f;
         if (pad.Buttons & PSP_CTRL_CIRCLE) circle_hold += 0.0333f; else circle_hold = 0.0f;
@@ -646,6 +676,40 @@ static int run_map_block(const char *path) {
             else if (ny > 0.25f) lock_move_clip = 10u;
         }
         uint32_t draw_clip = (sprinting && move_amt > 0.05f) ? sprint_clip : ((cur_clip == 1u) ? (locked ? lock_move_clip : jog_clip) : cur_clip);
+        if (act_clip != 4u || act_timer <= 0.0f) hit_this_swing = 0;
+        else if (!hit_this_swing) {
+            float prog = (act_dur - act_timer) / ((act_dur > 0.01f) ? act_dur : 1.0f);
+            if (prog >= 0.30f && prog <= 0.65f) {
+                for (int ei = 0; ei < g_ent_n; ++ei) {
+                    if (g_ents[ei].kind != 0u || g_ents[ei].hp <= 0) continue;
+                    float ex = g_ents[ei].x - px, ez = g_ents[ei].z - pz;
+                    if (ex * ex + ez * ez <= 7.84f) {
+                        g_ents[ei].hp -= 40;
+                        hit_this_swing = 1;
+                        if (g_ents[ei].hp <= 0) g_player.souls += (g_ents[ei].id >= 6000u) ? 1000 : 200;
+                        break;
+                    }
+                }
+            }
+        }
+        sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix();
+        sceGuDisable(GU_TEXTURE_2D);
+        for (int ei = 0; ei < g_ent_n; ++ei) {
+            if (g_ents[ei].kind == 0u && g_ents[ei].hp <= 0) continue;
+            float ex = g_ents[ei].x, ey = g_ents[ei].y, ez = g_ents[ei].z;
+            if ((ex - px) * (ex - px) + (ez - pz) * (ez - pz) > 1600.0f) continue;
+            float hw = (g_ents[ei].id >= 6000u) ? 0.9f : 0.35f;
+            float hh = (g_ents[ei].id >= 6000u) ? 3.2f : ((g_ents[ei].kind == 0u) ? 1.75f : 1.1f);
+            uint32_t col = (g_ents[ei].kind == 0u) ? 0xFF2828D8u : 0xFF48D888u;
+            static MapVert __attribute__((aligned(16))) ev[6];
+            ev[0] = (MapVert){ 0.0f, 0.0f, col, ex - hw, ey,      ez };
+            ev[1] = (MapVert){ 1.0f, 0.0f, col, ex + hw, ey,      ez };
+            ev[2] = (MapVert){ 1.0f, 1.0f, col, ex + hw, ey + hh, ez };
+            ev[3] = ev[0]; ev[4] = ev[2];
+            ev[5] = (MapVert){ 0.0f, 1.0f, col, ex - hw, ey + hh, ez };
+            sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, 6, 0, ev);
+        }
+        sceGuEnable(GU_TEXTURE_2D);
         wp_draw(&wp, &ab, draw_clip, px, py, pz, draw_yaw, draw_t, blocking ? (move_amt * 0.5f) : (sprinting ? move_amt * 1.55f : move_amt));
         sceGuDisable(GU_DEPTH_TEST);
         hud_draw(hud_atlas, kClsNames[ci]);
@@ -657,6 +721,8 @@ static int run_map_block(const char *path) {
     wp_free(&wp); free(texs); free(batches); free(verts);
     return next_blk;
 }
+typedef struct { uint32_t blk, kind, id; float x, y, z, yaw; } TutSpawn;
+typedef struct { uint32_t kind, id; float x, y, z; int hp, max_hp; } LiveEnt;
 void run_tutorial_map(void) {
     int blk = 0;
     while (g_active) {
