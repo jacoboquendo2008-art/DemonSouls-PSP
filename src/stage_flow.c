@@ -284,7 +284,7 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
     float bob = fabsf(sinf(anim_t * 8.5f)) * 0.055f * move_amt;
     float sway = sinf(anim_t * 4.25f) * 0.045f * move_amt;
     float lean = -0.09f * move_amt + rpitch;
-    uint32_t head_bi = 23u;
+    uint32_t head_bi = 58u;
     ScePspFVector3 tr_h = { px, py, pz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
     sceGumTranslate(&tr_h); sceGumRotateY(yaw);
@@ -295,7 +295,7 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
         uint32_t hf0 = (uint32_t)hft;
         if (hf0 >= hc->count) hf0 = hc->count - 1u;
         uint32_t hf1 = (hf0 + 1u) % hc->count;
-        float ha = hft - (float)hf0;
+        float ha = (float)((int)((hft - (float)hf0) * 8.0f)) * 0.125f;
         const float *a = &ab->samples[((hc->first + hf0) * hc->bones + head_bi) * 12u];
         const float *b = &ab->samples[((hc->first + hf1) * hc->bones + head_bi) * 12u];
         ScePspFMatrix4 hm;
