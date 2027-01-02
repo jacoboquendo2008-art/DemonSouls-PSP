@@ -643,6 +643,6 @@ void run_tutorial_map(void) {
         };
         const char *p = k_tut_maps[blk % 3];
         if (!run_map_block(p)) break;
-        blk = !blk;
+        blk = (blk + 1) % 3;
     }
 }
