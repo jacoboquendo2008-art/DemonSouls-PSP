@@ -439,6 +439,9 @@ static void hud_draw(const HudPack *hp, const char *cls_name) {
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, n, 0, g_hud_q);
     dsfont_draw(454.0f, 249.0f, 0.30f, 0xFFE6DCC8u, "0");
 }
+typedef struct { uint32_t blk, kind, id; float x, y, z, yaw; } TutSpawn;
+typedef struct { uint32_t kind, id; float x, y, z; int hp, max_hp; } LiveEnt;
+static uint32_t g_tut_souls = 0u;
 static int run_map_block(const char *path) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return 0;
@@ -686,7 +689,7 @@ static int run_map_block(const char *path) {
                     if (ex * ex + ez * ez <= 7.84f) {
                         g_ents[ei].hp -= 40;
                         hit_this_swing = 1;
-                        if (g_ents[ei].hp <= 0) g_player.souls += (g_ents[ei].id >= 6000u) ? 1000 : 200;
+                        if (g_ents[ei].hp <= 0) g_tut_souls += (g_ents[ei].id >= 6000u) ? 1000 : 200;
                         break;
                     }
                 }
@@ -721,8 +724,6 @@ static int run_map_block(const char *path) {
     wp_free(&wp); free(texs); free(batches); free(verts);
     return next_blk;
 }
-typedef struct { uint32_t blk, kind, id; float x, y, z, yaw; } TutSpawn;
-typedef struct { uint32_t kind, id; float x, y, z; int hp, max_hp; } LiveEnt;
 void run_tutorial_map(void) {
     int blk = 0;
     while (g_active) {
