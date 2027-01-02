@@ -481,6 +481,8 @@ static int run_map_block(const char *path) {
         if (pr & PSP_CTRL_SELECT) { next_blk = 1; break; }
         static float circle_hold = 0.0f;
         if (pad.Buttons & PSP_CTRL_CIRCLE) circle_hold += 0.0333f; else circle_hold = 0.0f;
+        int sprinting = (circle_hold > 0.18f && act_clip != 3u && act_clip != 4u);
+        if (sprinting && act_clip == 2u) act_timer = 0.0f;
         if ((pr & PSP_CTRL_CIRCLE) && act_timer <= 0.0f && ab.nclips > 2u) {
             act_clip = 2u;
             act_dur = (ab.clips[2].dur > 0.05f) ? ab.clips[2].dur : 0.567f;
@@ -535,7 +537,7 @@ static int run_map_block(const char *path) {
             float s = sinf(cam_yaw), c = cosf(cam_yaw);
             float dx = (ay * s + ax * c) * spd;
             float dz = (ay * c - ax * s) * spd;
-            px += dx; pz += dz;
+            px += (sprinting ? 1.55f : 1.0f) * dx; pz += (sprinting ? 1.55f : 1.0f) * dz;
             if (!locked) char_yaw = atan2f(-dx, -dz);
             float gy = py;
             if (wp_snap_ground(verts, total_vc, px, pz, py, &gy)) py = gy;
@@ -575,7 +577,9 @@ static int run_map_block(const char *path) {
         uint32_t cur_clip = (act_timer > 0.0f) ? act_clip : ((move_amt > 0.01f) ? 1u : 0u);
         float draw_t = (act_timer > 0.0f) ? (act_dur - act_timer) : anim_t;
         float draw_yaw = (act_timer > 0.0f && act_clip == 2u) ? roll_yaw : char_yaw;
-        wp_draw(&wp, &ab, (cur_clip == 1u && circle_hold > 0.22f && ab.nclips > 5u) ? 5u : cur_clip, px, py, pz, draw_yaw, draw_t, blocking ? (move_amt * 0.5f) : move_amt);
+        uint32_t sprint_clip = (ab.nclips > 5u) ? 5u : 4u;
+        uint32_t draw_clip = (sprinting && move_amt > 0.05f) ? sprint_clip : cur_clip;
+        wp_draw(&wp, &ab, draw_clip, px, py, pz, draw_yaw, draw_t, blocking ? (move_amt * 0.5f) : (sprinting ? move_amt * 1.55f : move_amt));
         sceGuDisable(GU_DEPTH_TEST);
         hud_draw(hud_atlas, kClsNames[ci]);
         sceGuFinish(); sceGuSync(0, 0);
