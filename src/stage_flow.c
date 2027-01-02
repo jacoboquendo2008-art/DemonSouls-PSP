@@ -466,6 +466,26 @@ static int run_map_block(const char *path) {
     WorldPlayer wp; wp_load(&wp);
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
     float px = -16.02f, py = 1.46f, pz = 41.24f;
+    static int g_did_fog_intro = 0;
+    float fog_intro_t = g_did_fog_intro ? 0.0f : 38.9f;
+    g_did_fog_intro = 1;
+    static float g_intro_cam[1167 * 7];
+    static uint32_t g_intro_cam_n = 0u;
+    static FILE *g_intro_fp = NULL;
+    static int g_intro_ch = -1;
+    static int16_t __attribute__((aligned(16))) g_intro_buf[1024 * 2];
+    if (fog_intro_t > 0.0f) {
+        FILE *cfp = fopen("assets/scn080000_cam.bin", "rb");
+        if (cfp) {
+            if (fread(&g_intro_cam_n, 4, 1, cfp) == 1 && g_intro_cam_n > 0u) {
+                if (g_intro_cam_n > 1167u) g_intro_cam_n = 1167u;
+                (void)fread(g_intro_cam, 28, g_intro_cam_n, cfp);
+            }
+            fclose(cfp);
+        }
+        g_intro_fp = fopen("assets/intro_voice.pcm", "rb");
+        if (g_intro_fp) g_intro_ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, 1024, PSP_AUDIO_FORMAT_STEREO);
+    }
     float char_yaw = 0.0f, roll_yaw = 0.0f, cam_yaw = 0.0f, cam_pitch = 0.22f, anim_t = 0.0f, act_timer = 0.0f, act_dur = 0.567f;
     float lock_x = px, lock_y = py + 1.3f, lock_z = pz - 8.0f;
     int locked = 0, blocking = 0;
@@ -638,7 +658,9 @@ static int run_map_block(const char *path) {
         sceGuFinish(); sceGuSync(0, 0);
         sceDisplayWaitVblankStart(); sceGuSwapBuffers();
     }
-    if (hud_atlas) { free(hud_atlas->items); free(hud_atlas->atlas); free(hud_atlas); } free(bounds); free(ab.samples); wp_free(&wp); free(texs); free(batches); free(verts);
+    if (hud_atlas) { free(hud_atlas->items); free(hud_atlas->atlas); free(hud_atlas); } free(bounds); free(ab.samples); if (g_intro_fp) { fclose(g_intro_fp); g_intro_fp = NULL; }
+    if (g_intro_ch >= 0) { sceAudioChRelease(g_intro_ch); g_intro_ch = -1; }
+    wp_free(&wp); free(texs); free(batches); free(verts);
     return next_blk;
 }
 void run_tutorial_map(void) {
