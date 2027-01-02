@@ -167,10 +167,14 @@ static void q_rot(const float *q, float x, float y, float z, float *ox, float *o
     *oy = y + qw * ty + (qz * tx - qx * tz);
     *oz = z + qw * tz + (qx * ty - qy * tx);
 }
+static void skin_load_path(SkinnedArmor *sa, const char *path);
 static void skin_load(SkinnedArmor *sa, char g, int ci) {
-    memset(sa, 0, sizeof(*sa));
     char path[48];
     snprintf(path, sizeof(path), "assets/skin_%c%d.ppak", g, ci);
+    skin_load_path(sa, path);
+}
+static void skin_load_path(SkinnedArmor *sa, const char *path) {
+    memset(sa, 0, sizeof(*sa));
     FILE *fp = fopen(path, "rb");
     if (!fp) return;
     uint32_t h[4]; PpakEnt e[5];
@@ -206,10 +210,11 @@ static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t ci
             uint32_t f1 = (f0 + 1u) % c->count;
             float alpha = ft - (float)f0;
             int qalpha = (int)(alpha * 8.0f);
+            static const SkinnedArmor *s_last_sa = NULL;
             static uint32_t s_last_cid = 0xFFFFFFFFu, s_last_f0 = 0xFFFFFFFFu;
             static int s_last_qa = -1;
-            if (cid != s_last_cid || f0 != s_last_f0 || qalpha != s_last_qa) {
-                s_last_cid = cid; s_last_f0 = f0; s_last_qa = qalpha;
+            if (sa != s_last_sa || cid != s_last_cid || f0 != s_last_f0 || qalpha != s_last_qa) {
+                s_last_sa = sa; s_last_cid = cid; s_last_f0 = f0; s_last_qa = qalpha;
                 alpha = (float)qalpha * 0.125f;
             const float *p0 = &ab->samples[(c->first + f0) * c->bones * 12u];
             const float *p1 = &ab->samples[(c->first + f1) * c->bones * 12u];
