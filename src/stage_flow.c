@@ -480,7 +480,7 @@ static int run_map_block(const char *path) {
         if (pr & PSP_CTRL_START) { sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix(); break; }
         if (pr & PSP_CTRL_SELECT) { next_blk = 1; break; }
         static float circle_hold = 0.0f;
-        if (pad.Buttons & PSP_CTRL_CIRCLE) circle_hold += dt; else circle_hold = 0.0f;
+        if (pad.Buttons & PSP_CTRL_CIRCLE) circle_hold += 0.0333f; else circle_hold = 0.0f;
         if ((pr & PSP_CTRL_CIRCLE) && act_timer <= 0.0f && ab.nclips > 2u) {
             act_clip = 2u;
             act_dur = (ab.clips[2].dur > 0.05f) ? ab.clips[2].dur : 0.567f;
