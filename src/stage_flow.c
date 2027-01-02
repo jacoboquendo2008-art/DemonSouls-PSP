@@ -207,6 +207,9 @@ static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t ci
             float alpha = ft - (float)f0;
             const float *p0 = &ab->samples[(c->first + f0) * c->bones * 12u];
             const float *p1 = &ab->samples[(c->first + f1) * c->bones * 12u];
+            uint32_t nb = (c->bones < 96u) ? c->bones : 96u;
+            float bm[96u * 12u];
+            for (uint32_t bi = 0; bi < nb * 12u; ++bi) bm[bi] = p0[bi] + (p1[bi] - p0[bi]) * alpha;
             for (uint32_t i = 0; i < sa->total_vc; ++i) {
                 const SkinVert *rv = &sa->rest[i];
                 float x = rv->x, y = rv->y, z = rv->z;
@@ -214,19 +217,15 @@ static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t ci
                 for (int k = 0; k < 4; ++k) {
                     float w = rv->bw[k];
                     if (w <= 0.0001f) continue;
-                    uint32_t bi = (rv->bi[k] < c->bones) ? (uint32_t)rv->bi[k] : 0u;
-                    const float *a = &p0[bi * 12u];
-                    const float *b = &p1[bi * 12u];
-                    float m0 = a[0] + (b[0] - a[0]) * alpha, m1 = a[1] + (b[1] - a[1]) * alpha, m2 = a[2] + (b[2] - a[2]) * alpha, m3 = a[3] + (b[3] - a[3]) * alpha;
-                    float m4 = a[4] + (b[4] - a[4]) * alpha, m5 = a[5] + (b[5] - a[5]) * alpha, m6 = a[6] + (b[6] - a[6]) * alpha, m7 = a[7] + (b[7] - a[7]) * alpha;
-                    float m8 = a[8] + (b[8] - a[8]) * alpha, m9 = a[9] + (b[9] - a[9]) * alpha, m10 = a[10] + (b[10] - a[10]) * alpha, m11 = a[11] + (b[11] - a[11]) * alpha;
-                    ox += w * (m0 * x + m1 * y + m2 * z + m3);
-                    oy += w * (m4 * x + m5 * y + m6 * z + m7);
-                    oz += w * (m8 * x + m9 * y + m10 * z + m11);
+                    uint32_t bi = (rv->bi[k] < nb) ? (uint32_t)rv->bi[k] : 0u;
+                    const float *m = &bm[bi * 12u];
+                    ox += w * (m[0] * x + m[1] * y + m[2] * z + m[3]);
+                    oy += w * (m[4] * x + m[5] * y + m[6] * z + m[7]);
+                    oz += w * (m[8] * x + m[9] * y + m[10] * z + m[11]);
                 }
                 sa->posed[i].x = ox; sa->posed[i].y = oy; sa->posed[i].z = oz;
             }
-            sceKernelDcacheWritebackAll();
+            sceKernelDcacheWritebackRange(sa->posed, sa->total_vc * sizeof(*sa->posed));
         }
     }
     uint32_t off = 0u;
@@ -278,7 +277,7 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
     float bob = fabsf(sinf(anim_t * 8.5f)) * 0.055f * move_amt;
     float sway = sinf(anim_t * 4.25f) * 0.045f * move_amt;
     float lean = -0.09f * move_amt + rpitch;
-    uint32_t head_bi = 58u;
+    uint32_t head_bi = 23u;
     ScePspFVector3 tr_h = { px, py, pz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
     sceGumTranslate(&tr_h); sceGumRotateY(yaw);
