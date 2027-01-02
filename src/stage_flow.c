@@ -470,7 +470,7 @@ static int run_map_block(const char *path) {
     float py = is_m08_00 ? 1.46f : verts[0].y;
     float pz = is_m08_00 ? 41.24f : verts[0].z;
     static int g_did_fog_intro = 0;
-    float fog_intro_t = g_did_fog_intro ? 0.0f : 12.0f;
+    float fog_intro_t = 0.0f; (void)g_did_fog_intro;
     g_did_fog_intro = 1;
     static float g_intro_cam[1167 * 7];
     static uint32_t g_intro_cam_n = 0u;
@@ -551,10 +551,6 @@ static int run_map_block(const char *path) {
             act_dur = (ab.nclips > 4u && ab.clips[4].dur > 0.05f) ? ab.clips[4].dur : 0.45f;
             act_timer = act_dur;
             if (g_player.st >= 12) g_player.st -= 12;
-        }
-        if (pr & PSP_CTRL_LTRIGGER) {
-            locked = !locked;
-            if (locked) { lock_x = px - sinf(cam_yaw) * 8.0f; lock_y = py + 1.3f; lock_z = pz - cosf(cam_yaw) * 8.0f; }
         }
         blocking = (pad.Buttons & PSP_CTRL_LTRIGGER) ? 1 : 0;
         if (!blocking && g_player.st < g_player.max_st) g_player.st += 1;
