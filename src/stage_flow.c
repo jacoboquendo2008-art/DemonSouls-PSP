@@ -363,7 +363,7 @@ void play_opening_cutscene(void) {
     for (uint32_t i = 0; i < nf && g_active; ++i) {
         sceCtrlReadBufferPositive(&pad, 1);
         uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
-        if (pr & (PSP_CTRL_START | PSP_CTRL_CROSS)) break;
+        if (i >= 20u && (pr & (PSP_CTRL_START | PSP_CTRL_CROSS))) break;
         uint16_t *fbuf = fbufs[i & 1u];
         if (fread(fbuf, 1, fsz, fp) != fsz) break;
         g_quad[0] = (MapVert){ 0.0f, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f };
