@@ -442,6 +442,18 @@ static void hud_draw(const HudPack *hp, const char *cls_name) {
 typedef struct { uint32_t blk, kind, id; float x, y, z, yaw; } TutSpawn;
 typedef struct { uint32_t kind, id; float x, y, z; int hp, max_hp; } LiveEnt;
 static uint32_t g_tut_souls = 0u;
+typedef struct { uint32_t vc; MapVert *v; } Pmesh;
+static Pmesh load_pmesh(const char *path) {
+    Pmesh m = { 0u, NULL };
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return m;
+    if (fread(&m.vc, 4, 1, fp) == 1 && m.vc > 0u) {
+        m.v = (MapVert *)memalign(16, (size_t)m.vc * sizeof(MapVert));
+        if (!m.v || fread(m.v, sizeof(MapVert), m.vc, fp) != m.vc) { free(m.v); m.v = NULL; m.vc = 0u; }
+    }
+    fclose(fp);
+    return m;
+}
 static int run_map_block(const char *path) {
     FILE *fp = fopen(path, "rb");
     if (!fp) return 0;
@@ -468,6 +480,9 @@ static int run_map_block(const char *path) {
     HudPack *hud_atlas = hud_load_atlas("assets/hud_ui.ppak");
     WorldPlayer wp; wp_load(&wp);
     int cur_blk = (strstr(path, "m08_02") != NULL) ? 2 : ((strstr(path, "m08_01") != NULL) ? 1 : 0);
+    Pmesh m_2000 = load_pmesh("assets/enemy_2000.pmesh");
+    Pmesh m_1030 = load_pmesh("assets/enemy_1030.pmesh");
+    Pmesh m_6050 = load_pmesh("assets/enemy_6050.pmesh");
     static LiveEnt g_ents[128];
     int g_ent_n = 0, hit_this_swing = 0;
     {
@@ -710,7 +725,15 @@ static int run_map_block(const char *path) {
             ev[2] = (MapVert){ 1.0f, 1.0f, col, ex + hw, ey + hh, ez };
             ev[3] = ev[0]; ev[4] = ev[2];
             ev[5] = (MapVert){ 0.0f, 1.0f, col, ex - hw, ey + hh, ez };
-            sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, 6, 0, ev);
+            const Pmesh *em = (g_ents[ei].kind != 0u) ? NULL : ((g_ents[ei].id >= 6000u) ? &m_6050 : ((g_ents[ei].id == 1030u) ? &m_1030 : &m_2000));
+            if (em && em->vc && em->v) {
+                ScePspFVector3 etr = { ex, ey, ez };
+                sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumTranslate(&etr); sceGumUpdateMatrix();
+                sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)em->vc, 0, em->v);
+                sceGumLoadIdentity(); sceGumUpdateMatrix();
+            } else {
+                sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, 6, 0, ev);
+            }
         }
         sceGuEnable(GU_TEXTURE_2D);
         wp_draw(&wp, &ab, draw_clip, px, py, pz, draw_yaw, draw_t, blocking ? (move_amt * 0.5f) : (sprinting ? move_amt * 1.55f : move_amt));
@@ -721,6 +744,7 @@ static int run_map_block(const char *path) {
     }
     if (hud_atlas) { free(hud_atlas->items); free(hud_atlas->atlas); free(hud_atlas); } free(bounds); free(ab.samples); if (g_intro_fp) { fclose(g_intro_fp); g_intro_fp = NULL; }
     if (g_intro_ch >= 0) { sceAudioChRelease(g_intro_ch); g_intro_ch = -1; }
+    free(m_2000.v); free(m_1030.v); free(m_6050.v);
     wp_free(&wp); free(texs); free(batches); free(verts);
     return next_blk;
 }
