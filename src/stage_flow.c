@@ -16,7 +16,7 @@ typedef struct { uint32_t off, sz; } PpakEnt;
 typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
 typedef struct { float cx, cz, rad; } BatchBound;
 typedef struct { uint32_t first, count, bones; float dur; } AnimClip;
-typedef struct { uint32_t nclips; AnimClip clips[5]; float *samples; } AnimBank;
+typedef struct { uint32_t nclips; AnimClip clips[16]; float *samples; } AnimBank;
 typedef struct { float u, v; uint32_t col; float x, y, z; uint8_t bi[4]; float bw[4]; } SkinVert;
 typedef struct {
     uint32_t part_vc[3], total_vc;
@@ -48,7 +48,7 @@ static void anim_load(AnimBank *ab, const char *path) {
     if (!fp) return;
     uint32_t h[4]; PpakEnt e[2];
     if (fread(h, 4, 4, fp) != 4 || h[0] != 0x4B415050u || h[2] < 2u || fread(e, sizeof(PpakEnt), 2, fp) != 2) { fclose(fp); return; }
-    uint32_t nc = (h[3] <= 5u) ? h[3] : 5u;
+    uint32_t nc = (h[3] <= 16u) ? h[3] : 16u;
     fseek(fp, (long)e[0].off, SEEK_SET);
     if (fread(ab->clips, sizeof(AnimClip), nc, fp) != nc) { fclose(fp); return; }
     float *buf = e[1].sz ? (float *)memalign(16, e[1].sz) : NULL;
