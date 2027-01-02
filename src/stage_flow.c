@@ -467,7 +467,7 @@ static int run_map_block(const char *path) {
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
     float px = -16.02f, py = 1.46f, pz = 41.24f;
     static int g_did_fog_intro = 0;
-    float fog_intro_t = g_did_fog_intro ? 0.0f : 38.9f;
+    float fog_intro_t = g_did_fog_intro ? 0.0f : 12.0f;
     g_did_fog_intro = 1;
     static float g_intro_cam[1167 * 7];
     static uint32_t g_intro_cam_n = 0u;
@@ -616,7 +616,7 @@ static int run_map_block(const char *path) {
         ScePspFVector3 tgt = locked ? (ScePspFVector3){ lock_x, lock_y, lock_z } : (ScePspFVector3){ px - sinf(cam_yaw) * 1.2f, py + 1.35f, pz - cosf(cam_yaw) * 1.2f };
         ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
         if (fog_intro_t > 0.0f) {
-            float prog = (38.9f - fog_intro_t) / 38.9f;
+            float prog = (12.0f - fog_intro_t) / 12.0f;
             eye = (ScePspFVector3){ px + 0.35f * sinf(prog * 3.14159f), py + 1.45f, pz + 2.9f };
             tgt = (ScePspFVector3){ px, py + 1.25f, pz - 4.0f };
         }
