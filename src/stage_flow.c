@@ -24,6 +24,7 @@ typedef struct {
     SkinVert *rest;
     MapVert *posed;
 } SkinnedArmor;
+static void skin_load_path(SkinnedArmor *sa, const char *path);
 static void skin_load(SkinnedArmor *sa, char g, int ci);
 static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t cid, float t);
 typedef struct {
@@ -170,7 +171,6 @@ static void q_rot(const float *q, float x, float y, float z, float *ox, float *o
     *oy = y + qw * ty + (qz * tx - qx * tz);
     *oz = z + qw * tz + (qx * ty - qy * tx);
 }
-static void skin_load_path(SkinnedArmor *sa, const char *path);
 static void skin_load(SkinnedArmor *sa, char g, int ci) {
     char path[48];
     snprintf(path, sizeof(path), "assets/skin_%c%d.ppak", g, ci);
