@@ -558,9 +558,9 @@ static int run_map_block(const char *path) {
         sceGuClearColor(0xFF1A1614u); sceGuClearDepth(0);
         sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
         sceGumMatrixMode(GU_PROJECTION); sceGumLoadIdentity();
-        sceGumPerspective(55.0f, 480.0f / 272.0f, 0.3f, 38.0f);
-        float cdist = 3.4f * cosf(cam_pitch);
-        ScePspFVector3 eye = { px + sinf(cam_yaw) * cdist, py + 1.35f + 3.4f * sinf(cam_pitch), pz + cosf(cam_yaw) * cdist };
+        sceGumPerspective(55.0f, 480.0f / 272.0f, 0.3f, 30.0f);
+        float cdist = 2.72f * cosf(cam_pitch);
+        ScePspFVector3 eye = { px + sinf(cam_yaw) * cdist, py + 1.35f + 2.72f * sinf(cam_pitch), pz + cosf(cam_yaw) * cdist };
         ScePspFVector3 tgt = locked ? (ScePspFVector3){ lock_x, lock_y, lock_z } : (ScePspFVector3){ px - sinf(cam_yaw) * 1.2f, py + 1.35f, pz - cosf(cam_yaw) * 1.2f };
         ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
         sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
@@ -570,8 +570,10 @@ static int run_map_block(const char *path) {
             if (!mb->count || mb->tex_idx >= meta[0]) continue;
             if (bounds) {
                 float ddx = bounds[b].cx - px, ddz = bounds[b].cz - pz;
-                float lim = 42.0f + bounds[b].rad;
+                float lim = 26.0f + bounds[b].rad;
                 if (ddx * ddx + ddz * ddz > lim * lim) continue;
+                float fwd = -ddx * sinf(cam_yaw) - ddz * cosf(cam_yaw);
+                if (fwd < -(bounds[b].rad + 4.0f)) continue;
             }
             sceGuTexImage(0, 128, 128, 128, texs + (size_t)mb->tex_idx * (128u * 128u * 4u));
             sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)mb->count, 0, verts + mb->first_v);
