@@ -471,7 +471,6 @@ static int run_map_block(const char *path) {
     uint32_t act_clip = 0u;
     (void)wp_snap_ground(verts, total_vc, px, pz, py + 2.0f, &py);
     if (bounds) {
-        uint32_t last_map_tex = 0xFFFFFFFFu;
         for (uint32_t b = 0; b < meta[1]; ++b) {
             const MapBatch *mb = &batches[b];
             if (!mb->count) continue;
@@ -597,6 +596,7 @@ static int run_map_block(const char *path) {
         ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
         sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
         sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix();
+        uint32_t last_map_tex = 0xFFFFFFFFu;
         for (uint32_t b = 0; b < meta[1]; ++b) {
             const MapBatch *mb = &batches[b];
             if (!mb->count || mb->tex_idx >= meta[0]) continue;
