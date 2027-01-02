@@ -514,7 +514,7 @@ static int run_map_block(const char *path) {
         if ((pr & PSP_CTRL_CIRCLE) && act_timer <= 0.0f && ab.nclips > 2u) {
             uint32_t rclip = 2u;
             if (locked && ab.nclips > 9u) {
-                if (fabsf(nx) > fabsf(ny)) rclip = (nx < 0.0f) ? 8u : 9u;
+                if (fabsf(nx) > fabsf(ny)) rclip = (nx < 0.0f) ? 9u : 8u;
                 else if (ny > 0.25f) rclip = 7u;
             }
             act_clip = rclip;
@@ -618,7 +618,7 @@ static int run_map_block(const char *path) {
         uint32_t sprint_clip = (ab.nclips > 6u) ? 6u : jog_clip;
         uint32_t lock_move_clip = 1u;
         if (locked && ab.nclips > 12u) {
-            if (fabsf(nx) > fabsf(ny)) lock_move_clip = (nx < 0.0f) ? 11u : 12u;
+            if (fabsf(nx) > fabsf(ny)) lock_move_clip = (nx < 0.0f) ? 12u : 11u;
             else if (ny > 0.25f) lock_move_clip = 10u;
         }
         uint32_t draw_clip = (sprinting && move_amt > 0.05f) ? sprint_clip : ((cur_clip == 1u) ? (locked ? lock_move_clip : jog_clip) : cur_clip);
