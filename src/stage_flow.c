@@ -1,3 +1,4 @@
+#include <pspaudio.h>
 #include <psppower.h>
 #include <pspkernel.h>
 #include <pspctrl.h>
@@ -594,6 +595,15 @@ static int run_map_block(const char *path) {
         ScePspFVector3 eye = { px + sinf(cam_yaw) * cdist, py + 1.35f + 2.72f * sinf(cam_pitch), pz + cosf(cam_yaw) * cdist };
         ScePspFVector3 tgt = locked ? (ScePspFVector3){ lock_x, lock_y, lock_z } : (ScePspFVector3){ px - sinf(cam_yaw) * 1.2f, py + 1.35f, pz - cosf(cam_yaw) * 1.2f };
         ScePspFVector3 up  = { 0.0f, 1.0f, 0.0f };
+        if (fog_intro_t > 0.0f && g_intro_cam_n > 1u) {
+            uint32_t cf = (uint32_t)((38.9f - fog_intro_t) * 30.0f);
+            if (cf >= g_intro_cam_n) cf = g_intro_cam_n - 1u;
+            const float *k0 = &g_intro_cam[0];
+            const float *kc = &g_intro_cam[cf * 7u];
+            eye.x = px + (kc[0] - k0[0]) * 0.25f;
+            eye.y = py + 1.35f + (kc[1] - k0[1]) * 0.25f;
+            eye.z = pz + 2.8f + (kc[2] - k0[2]) * 0.25f;
+        }
         sceGumMatrixMode(GU_VIEW); sceGumLoadIdentity(); sceGumLookAt(&eye, &tgt, &up);
         sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix();
         uint32_t last_map_tex = 0xFFFFFFFFu;
