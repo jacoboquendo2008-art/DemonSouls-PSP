@@ -581,7 +581,7 @@ static int run_map_block(const char *path) {
         float draw_yaw = (act_timer > 0.0f && act_clip == 2u) ? roll_yaw : char_yaw;
         uint32_t jog_clip = (ab.nclips > 5u) ? 5u : cur_clip;
         uint32_t sprint_clip = (ab.nclips > 6u) ? 6u : jog_clip;
-        uint32_t draw_clip = (sprinting && move_amt > 0.05f) ? sprint_clip : ((cur_clip == 1u && move_amt >= 0.65f) ? jog_clip : cur_clip);
+        uint32_t draw_clip = (sprinting && move_amt > 0.05f) ? sprint_clip : ((cur_clip == 1u) ? jog_clip : cur_clip);
         wp_draw(&wp, &ab, draw_clip, px, py, pz, draw_yaw, draw_t, blocking ? (move_amt * 0.5f) : (sprinting ? move_amt * 1.55f : move_amt));
         sceGuDisable(GU_DEPTH_TEST);
         hud_draw(hud_atlas, kClsNames[ci]);
