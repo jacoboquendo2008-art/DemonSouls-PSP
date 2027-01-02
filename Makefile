@@ -3,7 +3,7 @@ OBJS = src/main.o src/profile_ui.o src/ds_font.o src/stage_flow.o src/anim_rig.o
 
 CFLAGS = -O2 -G0 -Wall
 ASFLAGS = $(CFLAGS)
-LIBS = -lpsputility -lpspgum -lpspgu -lpspaudio -lm
+LIBS = -lpsputility -lpspgum -lpspgu -lpspaudio -lm -lpsppower
 
 BUILD_PRX = 1
 EXTRA_TARGETS = EBOOT.PBP
