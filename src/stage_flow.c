@@ -465,7 +465,10 @@ static int run_map_block(const char *path) {
     HudPack *hud_atlas = hud_load_atlas("assets/hud_ui.ppak");
     WorldPlayer wp; wp_load(&wp);
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
-    float px = -16.02f, py = 1.46f, pz = 41.24f;
+    int is_m08_00 = (strstr(path, "m08_00") != NULL);
+    float px = is_m08_00 ? -16.02f : verts[0].x;
+    float py = is_m08_00 ? 1.46f : verts[0].y;
+    float pz = is_m08_00 ? 41.24f : verts[0].z;
     static int g_did_fog_intro = 0;
     float fog_intro_t = g_did_fog_intro ? 0.0f : 12.0f;
     g_did_fog_intro = 1;
@@ -516,10 +519,9 @@ static int run_map_block(const char *path) {
     while (g_active) {
         sceCtrlReadBufferPositive(&pad, 1);
         uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
-        if (bounds && meta[1] > 0u) {
-            float far_z = bounds[meta[1] - 1u].cz;
-            float ex = bounds[meta[1] - 1u].cx - px, ez = far_z - pz;
-            if (ex * ex + ez * ez < 6.25f) { next_blk = 1; break; }
+        if (pz < -52.0f || ((pad.Buttons & PSP_CTRL_RTRIGGER) && (pr & PSP_CTRL_START))) {
+            next_blk = 1;
+            break;
         }
         if (pr & PSP_CTRL_START) { sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix(); break; }
         if (pr & PSP_CTRL_SELECT) {
