@@ -1,4 +1,3 @@
-#include <pspaudio.h>
 #include <psppower.h>
 #include <pspkernel.h>
 #include <pspctrl.h>
@@ -12,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "player_profile.h"
+#include <pspaudio.h>
 typedef struct { float u, v; uint32_t col; float x, y, z; } MapVert;
 typedef struct { uint32_t off, sz; } PpakEnt;
 typedef struct { uint32_t tex_idx, first_v, count, pad; } MapBatch;
