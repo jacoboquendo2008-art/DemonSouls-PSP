@@ -31,6 +31,7 @@ typedef struct {
     uint8_t *ft, *at, *ht;
     MapVert *fv, *av, *hv;
     SkinnedArmor skin;
+    SkinnedArmor wpn;
 } WorldPlayer;
 extern unsigned int g_title_list[65536];
 extern MapVert g_quad[2];
@@ -128,6 +129,8 @@ static void wp_load(WorldPlayer *wp) {
     snprintf(path, sizeof(path), "assets/class_%c%d.ppak", g, ci);
     wp_load_3chunk(path, &wp->at, &wp->av, &wp->armor_vc, 0xFFFFFFFFu);
     skin_load(&wp->skin, g, ci);
+    snprintf(path, sizeof(path), "assets/wpn_%d.ppak", ci);
+    skin_load_path(&wp->wpn, path);
     snprintf(path, sizeof(path), "assets/hair_%c%d.ppak", g, hi);
     wp_load_3chunk(path, &wp->ht, &wp->hv, &wp->hair_vc, hair);
     wp_apply_morph(wp);
@@ -331,6 +334,7 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
     }
     if (wp->skin.total_vc) {
         skin_pose_and_draw((SkinnedArmor *)&wp->skin, ab, cid, anim_t);
+        skin_pose_and_draw((SkinnedArmor *)&wp->wpn, ab, cid, anim_t);
     } else if (wp->armor_vc && wp->at && wp->av) {
         sceGuTexImage(0, 256, 256, 256, wp->at);
         sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)wp->armor_vc, 0, wp->av);
@@ -493,13 +497,23 @@ static int run_map_block(const char *path) {
         sceCtrlReadBufferPositive(&pad, 1);
         uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
         if (pr & PSP_CTRL_START) { sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix(); break; }
-        if (pr & PSP_CTRL_SELECT) { next_blk = 1; break; }
+        if (pr & PSP_CTRL_SELECT) {
+            locked = !locked;
+            if (locked) { lock_x = px - sinf(cam_yaw) * 6.0f; lock_y = py + 1.2f; lock_z = pz - cosf(cam_yaw) * 6.0f; }
+        }
         static float circle_hold = 0.0f;
         if (pad.Buttons & PSP_CTRL_CIRCLE) circle_hold += 0.0333f; else circle_hold = 0.0f;
         int sprinting = (circle_hold > 0.18f && act_clip != 3u && act_clip != 4u);
         if (sprinting && act_clip == 2u) act_timer = 0.0f;
+        float nx = ((float)pad.Lx - 128.0f) / 128.0f;
+        float ny = ((float)pad.Ly - 128.0f) / 128.0f;
         if ((pr & PSP_CTRL_CIRCLE) && act_timer <= 0.0f && ab.nclips > 2u) {
-            act_clip = 2u;
+            uint32_t rclip = 2u;
+            if (locked && ab.nclips > 9u) {
+                if (fabsf(nx) > fabsf(ny)) rclip = (nx < 0.0f) ? 8u : 9u;
+                else if (ny > 0.25f) rclip = 7u;
+            }
+            act_clip = rclip;
             act_dur = (ab.clips[2].dur > 0.05f) ? ab.clips[2].dur : 0.567f;
             act_timer = act_dur;
             roll_yaw = char_yaw;
@@ -599,7 +613,12 @@ static int run_map_block(const char *path) {
         float draw_yaw = (act_timer > 0.0f && act_clip == 2u) ? roll_yaw : char_yaw;
         uint32_t jog_clip = (ab.nclips > 5u) ? 5u : cur_clip;
         uint32_t sprint_clip = (ab.nclips > 6u) ? 6u : jog_clip;
-        uint32_t draw_clip = (sprinting && move_amt > 0.05f) ? sprint_clip : ((cur_clip == 1u) ? jog_clip : cur_clip);
+        uint32_t lock_move_clip = 1u;
+        if (locked && ab.nclips > 12u) {
+            if (fabsf(nx) > fabsf(ny)) lock_move_clip = (nx < 0.0f) ? 11u : 12u;
+            else if (ny > 0.25f) lock_move_clip = 10u;
+        }
+        uint32_t draw_clip = (sprinting && move_amt > 0.05f) ? sprint_clip : ((cur_clip == 1u) ? (locked ? lock_move_clip : jog_clip) : cur_clip);
         wp_draw(&wp, &ab, draw_clip, px, py, pz, draw_yaw, draw_t, blocking ? (move_amt * 0.5f) : (sprinting ? move_amt * 1.55f : move_amt));
         sceGuDisable(GU_DEPTH_TEST);
         hud_draw(hud_atlas, kClsNames[ci]);
