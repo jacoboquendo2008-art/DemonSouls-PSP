@@ -1,3 +1,4 @@
+#include <psppower.h>
 #include <pspkernel.h>
 #include <pspctrl.h>
 #include <pspdisplay.h>
@@ -474,6 +475,7 @@ static int run_map_block(const char *path) {
     int next_blk = 0;
     SceCtrlData pad; sceCtrlReadBufferPositive(&pad, 1);
     uint32_t prev = pad.Buttons;
+    scePowerSetClockFrequency(333, 333, 166);
     while (g_active) {
         sceCtrlReadBufferPositive(&pad, 1);
         uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
