@@ -464,7 +464,7 @@ static int run_map_block(const char *path) {
     HudPack *hud_atlas = hud_load_atlas("assets/hud_ui.ppak");
     WorldPlayer wp; wp_load(&wp);
     uint32_t total_vc = ent[3].sz / (uint32_t)sizeof(MapVert);
-    float px = verts[0].x, py = verts[0].y, pz = verts[0].z;
+    float px = -16.02f, py = 1.46f, pz = 41.24f;
     float char_yaw = 0.0f, roll_yaw = 0.0f, cam_yaw = 0.0f, cam_pitch = 0.22f, anim_t = 0.0f, act_timer = 0.0f, act_dur = 0.567f;
     float lock_x = px, lock_y = py + 1.3f, lock_z = pz - 8.0f;
     int locked = 0, blocking = 0;
