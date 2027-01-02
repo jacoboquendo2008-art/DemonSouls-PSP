@@ -496,6 +496,11 @@ static int run_map_block(const char *path) {
     while (g_active) {
         sceCtrlReadBufferPositive(&pad, 1);
         uint32_t pr = pad.Buttons & ~prev; prev = pad.Buttons;
+        if (bounds && meta[1] > 0u) {
+            float far_z = bounds[meta[1] - 1u].cz;
+            float ex = bounds[meta[1] - 1u].cx - px, ez = far_z - pz;
+            if (ex * ex + ez * ez < 6.25f) { next_blk = 1; break; }
+        }
         if (pr & PSP_CTRL_START) { sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity(); sceGumUpdateMatrix(); break; }
         if (pr & PSP_CTRL_SELECT) {
             locked = !locked;
@@ -631,7 +636,12 @@ static int run_map_block(const char *path) {
 void run_tutorial_map(void) {
     int blk = 0;
     while (g_active) {
-        const char *p = blk ? "assets/m08_01_00_00.pmap" : "assets/m08_00_00_00.pmap";
+        static const char *const k_tut_maps[3] = {
+            "assets/m08_00_00_00.pmap",
+            "assets/m08_01_00_00.pmap",
+            "assets/m08_02_00_00.pmap"
+        };
+        const char *p = k_tut_maps[blk % 3];
         if (!run_map_block(p)) break;
         blk = !blk;
     }
