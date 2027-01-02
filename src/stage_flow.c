@@ -205,6 +205,12 @@ static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t ci
             if (f0 >= c->count) f0 = c->count - 1u;
             uint32_t f1 = (f0 + 1u) % c->count;
             float alpha = ft - (float)f0;
+            int qalpha = (int)(alpha * 8.0f);
+            static uint32_t s_last_cid = 0xFFFFFFFFu, s_last_f0 = 0xFFFFFFFFu;
+            static int s_last_qa = -1;
+            if (cid != s_last_cid || f0 != s_last_f0 || qalpha != s_last_qa) {
+                s_last_cid = cid; s_last_f0 = f0; s_last_qa = qalpha;
+                alpha = (float)qalpha * 0.125f;
             const float *p0 = &ab->samples[(c->first + f0) * c->bones * 12u];
             const float *p1 = &ab->samples[(c->first + f1) * c->bones * 12u];
             uint32_t nb = (c->bones < 96u) ? c->bones : 96u;
@@ -226,6 +232,7 @@ static void skin_pose_and_draw(SkinnedArmor *sa, const AnimBank *ab, uint32_t ci
                 sa->posed[i].x = ox; sa->posed[i].y = oy; sa->posed[i].z = oz;
             }
             sceKernelDcacheWritebackRange(sa->posed, sa->total_vc * sizeof(*sa->posed));
+            }
         }
     }
     uint32_t off = 0u;
@@ -454,6 +461,7 @@ static int run_map_block(const char *path) {
     uint32_t act_clip = 0u;
     (void)wp_snap_ground(verts, total_vc, px, pz, py + 2.0f, &py);
     if (bounds) {
+        uint32_t last_map_tex = 0xFFFFFFFFu;
         for (uint32_t b = 0; b < meta[1]; ++b) {
             const MapBatch *mb = &batches[b];
             if (!mb->count) continue;
@@ -574,7 +582,10 @@ static int run_map_block(const char *path) {
                 float fwd = -ddx * sinf(cam_yaw) - ddz * cosf(cam_yaw);
                 if (fwd < -(bounds[b].rad + 4.0f)) continue;
             }
-            sceGuTexImage(0, 128, 128, 128, texs + (size_t)mb->tex_idx * (128u * 128u * 4u));
+            if (mb->tex_idx != last_map_tex) {
+                last_map_tex = mb->tex_idx;
+                sceGuTexImage(0, 128, 128, 128, texs + (size_t)mb->tex_idx * (128u * 128u * 4u));
+            }
             sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, (int)mb->count, 0, verts + mb->first_v);
         }
         uint32_t cur_clip = (act_timer > 0.0f) ? act_clip : ((move_amt > 0.01f) ? 1u : 0u);
