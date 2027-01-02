@@ -278,7 +278,7 @@ static void wp_draw(const WorldPlayer *wp, const AnimBank *ab, uint32_t cid, flo
     float bob = fabsf(sinf(anim_t * 8.5f)) * 0.055f * move_amt;
     float sway = sinf(anim_t * 4.25f) * 0.045f * move_amt;
     float lean = -0.09f * move_amt + rpitch;
-    uint32_t head_bi = 25u;
+    uint32_t head_bi = 58u;
     ScePspFVector3 tr_h = { px, py, pz };
     sceGumMatrixMode(GU_MODEL); sceGumLoadIdentity();
     sceGumTranslate(&tr_h); sceGumRotateY(yaw);
